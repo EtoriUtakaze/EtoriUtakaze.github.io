@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.10.19">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="dcterms.date" content="2026-12-14">
+<meta name="description" content="二维码配对、WebRTC 设备直连、CBT 分块传输与载入确认的实现记录。">
+
+<title>音游谱面制作的跨设备网页应用传输系统设计与实现 – 吟风庭</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-bf27225e3a48a9273f3daa8f8e829971.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-172ba59bd5e0b52282274ba0c0cc16fc.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script src="../../site_libs/quarto-diagram/mermaid.min.js"></script>
+<script src="../../site_libs/quarto-diagram/mermaid-init.js"></script>
+<link href="../../site_libs/quarto-diagram/mermaid.css" rel="stylesheet">
+
+
+<link rel="stylesheet" href="../../styles.css">
+</head>
+
+<body class="nav-fixed quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top quarto-banner">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">吟风庭</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../about.html"> 
+<span class="menu-text">About</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/"> <i class="bi bi-github" role="img">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://bsky.app/"> <i class="bi bi-bluesky" role="img">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<header id="title-block-header" class="quarto-title-block default page-columns page-full">
+  <div class="quarto-title-banner page-columns page-full">
+    <div class="quarto-title column-body">
+      <h1 class="title">音游谱面制作的跨设备网页应用传输系统设计与实现</h1>
+                  <div>
+        <div class="description">
+          二维码配对、WebRTC 设备直连、CBT 分块传输与载入确认的实现记录。
+        </div>
+      </div>
+                          <div class="quarto-categories">
+                <div class="quarto-category">WebRTC</div>
+                <div class="quarto-category">JavaScript</div>
+                <div class="quarto-category">ChainEdiT</div>
+              </div>
+                  </div>
+  </div>
+    
+  
+  <div class="quarto-title-meta">
+
+      
+      <div>
+      <div class="quarto-title-meta-heading">Published</div>
+      <div class="quarto-title-meta-contents">
+        <p class="date">December 14, 2026</p>
+      </div>
+    </div>
+    
+      
+    </div>
+    
+  
+  </header><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#一架构云端交换连接信息设备之间发送-cbt" id="toc-一架构云端交换连接信息设备之间发送-cbt" class="nav-link active" data-scroll-target="#一架构云端交换连接信息设备之间发送-cbt">一、架构：云端交换连接信息，设备之间发送 CBT</a></li>
+  <li><a href="#二生成待发送的工程快照" id="toc-二生成待发送的工程快照" class="nav-link" data-scroll-target="#二生成待发送的工程快照">二、生成待发送的工程快照</a>
+  <ul class="collapse">
+  <li><a href="#提交当前编辑状态" id="toc-提交当前编辑状态" class="nav-link" data-scroll-target="#提交当前编辑状态">1. 提交当前编辑状态</a></li>
+  <li><a href="#对接导入接口" id="toc-对接导入接口" class="nav-link" data-scroll-target="#对接导入接口">2. 对接导入接口</a></li>
+  </ul></li>
+  <li><a href="#三配对与信令交换" id="toc-三配对与信令交换" class="nav-link" data-scroll-target="#三配对与信令交换">三、配对与信令交换</a>
+  <ul class="collapse">
+  <li><a href="#电脑端创建-offer" id="toc-电脑端创建-offer" class="nav-link" data-scroll-target="#电脑端创建-offer">1. 电脑端创建 Offer</a></li>
+  <li><a href="#收集-ice-候选" id="toc-收集-ice-候选" class="nav-link" data-scroll-target="#收集-ice-候选">2. 收集 ICE 候选</a></li>
+  <li><a href="#生成配对二维码" id="toc-生成配对二维码" class="nav-link" data-scroll-target="#生成配对二维码">3. 生成配对二维码</a></li>
+  <li><a href="#手机读取-offer-并提交-answer" id="toc-手机读取-offer-并提交-answer" class="nav-link" data-scroll-target="#手机读取-offer-并提交-answer">4. 手机读取 Offer 并提交 Answer</a></li>
+  </ul></li>
+  <li><a href="#四处理信令时序与重复消息" id="toc-四处理信令时序与重复消息" class="nav-link" data-scroll-target="#四处理信令时序与重复消息">四、处理信令时序与重复消息</a>
+  <ul class="collapse">
+  <li><a href="#补发提前到达的-answer" id="toc-补发提前到达的-answer" class="nav-link" data-scroll-target="#补发提前到达的-answer">1. 补发提前到达的 Answer</a></li>
+  <li><a href="#隔离旧轮次与重复回复" id="toc-隔离旧轮次与重复回复" class="nav-link" data-scroll-target="#隔离旧轮次与重复回复">2. 隔离旧轮次与重复回复</a></li>
+  </ul></li>
+  <li><a href="#五控制配对阶段的调用次数" id="toc-五控制配对阶段的调用次数" class="nav-link" data-scroll-target="#五控制配对阶段的调用次数">五、控制配对阶段的调用次数</a></li>
+  <li><a href="#六分块传输与背压控制" id="toc-六分块传输与背压控制" class="nav-link" data-scroll-target="#六分块传输与背压控制">六、分块传输与背压控制</a>
+  <ul class="collapse">
+  <li><a href="#发送流程" id="toc-发送流程" class="nav-link" data-scroll-target="#发送流程">1. 发送流程</a></li>
+  <li><a href="#发送队列与背压" id="toc-发送队列与背压" class="nav-link" data-scroll-target="#发送队列与背压">2. 发送队列与背压</a></li>
+  </ul></li>
+  <li><a href="#七接收与完整性校验" id="toc-七接收与完整性校验" class="nav-link" data-scroll-target="#七接收与完整性校验">七、接收与完整性校验</a>
+  <ul class="collapse">
+  <li><a href="#接收二进制块" id="toc-接收二进制块" class="nav-link" data-scroll-target="#接收二进制块">1. 接收二进制块</a></li>
+  <li><a href="#校验完整文件" id="toc-校验完整文件" class="nav-link" data-scroll-target="#校验完整文件">2. 校验完整文件</a></li>
+  </ul></li>
+  <li><a href="#八导入回执与进度反馈" id="toc-八导入回执与进度反馈" class="nav-link" data-scroll-target="#八导入回执与进度反馈">八、导入回执与进度反馈</a>
+  <ul class="collapse">
+  <li><a href="#从接收字节到载入画布" id="toc-从接收字节到载入画布" class="nav-link" data-scroll-target="#从接收字节到载入画布">1. 从接收字节到载入画布</a></li>
+  <li><a href="#以载入确认为完成条件" id="toc-以载入确认为完成条件" class="nav-link" data-scroll-target="#以载入确认为完成条件">2. 以载入确认为完成条件</a></li>
+  </ul></li>
+  <li><a href="#九局域网地址与-ip-兜底" id="toc-九局域网地址与-ip-兜底" class="nav-link" data-scroll-target="#九局域网地址与-ip-兜底">九、局域网地址与 IP 兜底</a></li>
+  <li><a href="#十测试与连接维护" id="toc-十测试与连接维护" class="nav-link" data-scroll-target="#十测试与连接维护">十、测试与连接维护</a>
+  <ul class="collapse">
+  <li><a href="#传输测试" id="toc-传输测试" class="nav-link" data-scroll-target="#传输测试">1. 传输测试</a></li>
+  <li><a href="#配对记忆与重连" id="toc-配对记忆与重连" class="nav-link" data-scroll-target="#配对记忆与重连">2. 配对记忆与重连</a></li>
+  <li><a href="#扫码兼容" id="toc-扫码兼容" class="nav-link" data-scroll-target="#扫码兼容">3. 扫码兼容</a></li>
+  <li><a href="#配对凭据管理" id="toc-配对凭据管理" class="nav-link" data-scroll-target="#配对凭据管理">4. 配对凭据管理</a></li>
+  </ul></li>
+  <li><a href="#参考资料" id="toc-参考资料" class="nav-link" data-scroll-target="#参考资料">参考资料</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content quarto-banner-title-block" id="quarto-document-content">
+
+
+
+
+
+<p>对于音游谱面制作而言，手感是评价谱面的一个非常重要的标准。制作时，我们需要反复打磨 Note 的排列，寻求更协调、更流畅的手感。光凭观看 Autoplay 谱面预览，往往难以获得确切的反馈，因此需要频繁将谱面导入游玩端进行实机测试。</p>
+<p>传统的文件传输流程往往比较繁琐：先导出到电脑，再经由 QQ、微信等软件传输到手机，最后从游玩端的入口导入；有时还要将谱面打包进新的安装包，重新安装后才能游玩。为简化从制谱到实机测试的流程，我们希望通过「谱面快传」将这一步缩短为：扫码配对，点击发送，游玩端直接载入。谱面文件通过设备直连传入正在运行的游玩端，省去中间的文件保存和手动导入步骤。</p>
+<p>本文以我基于 ChainBeeT 开发的 ChainEdiT、ChainPhyT 和 Budget10 配对云函数为例，介绍这套传输系统的设计与实现。ChainEdiT（下文简称 CET）是运行在电脑本地 HTML 文件中的音游谱面编辑器，ChainPhyT（CPT）部署在 GitHub Pages 上，主要通过手机和平板浏览器运行。</p>
+<p>下文的代码节选来自两端页面及配对云函数，其中传输模块位于 <code>src/transport.js</code>，服务端代码位于 <code>src/budget-cloud.js</code>。</p>
+<section id="一架构云端交换连接信息设备之间发送-cbt" class="level2">
+<h2 class="anchored" data-anchor-id="一架构云端交换连接信息设备之间发送-cbt">一、架构：云端交换连接信息，设备之间发送 CBT</h2>
+<p>CBT 是包含谱面、音频等资源的 ZIP 包。两端已有打包和导入能力，快传功能主要负责连接这两个过程。</p>
+<p>WebRTC 的 <code>RTCDataChannel</code> 可以承载应用二进制数据，连接所需的 Offer、Answer 等会话描述由应用自行交换。[1][2] 本项目使用 HTTPS 和短时 WebSocket 交换这些信令，随后通过 DataChannel 传输谱面。</p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class="figure"><p></p>
+<div>
+<pre class="mermaid mermaid-js">flowchart TB
+    S["配对服务：房间、凭据、SDP"]
+    C["CET：电脑本地 HTML"]
+    P["CPT：移动端 HTTPS"]
+    C &lt;--&gt;|"HTTPS 与短时 WSS"| S
+    P &lt;--&gt;|"HTTPS：读取邀请、提交回复"| S
+    C &lt;--&gt;|"DataChannel：CBT、进度、确认、心跳"| P
+</pre>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<p>配对服务部署在 uniCloud 支付宝云上，保存房间、会话描述和绑定状态。电脑提交 Offer 后保持一条短时 WebSocket，手机通过 HTTP 读取邀请、提交 Answer，再由云端推送电脑。建立直连后，CBT、进度和载入确认都在设备之间传递。这套流程主要面向同一局域网或热点下的制谱与测试。</p>
+</section>
+<section id="二生成待发送的工程快照" class="level2">
+<h2 class="anchored" data-anchor-id="二生成待发送的工程快照">二、生成待发送的工程快照</h2>
+<section id="提交当前编辑状态" class="level3">
+<h3 class="anchored" data-anchor-id="提交当前编辑状态">1. 提交当前编辑状态</h3>
+<p>每次发送时，CET 都会将内存中的当前工程重新打包。打包前还需要提交输入框中的修改，并同步当前 chart 的编辑状态：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">async</span> <span class="kw">function</span> <span class="fu">exportTransferPackage</span>() {</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (<span class="op">!</span>documentState <span class="op">||</span> <span class="op">!</span>packageState <span class="op">||</span> loadingPackage <span class="op">||</span> savingProject)</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>        <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">"请先打开谱面，并等待当前文件操作完成。"</span>)<span class="op">;</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (<span class="op">!</span><span class="fu">flushDrafts</span>()) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">"请先修正尚未提交的谱面输入。"</span>)<span class="op">;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="fu">stashActiveChart</span>()<span class="op">;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    savingProject <span class="op">=</span> <span class="kw">true</span><span class="op">;</span> <span class="fu">syncFileStatus</span>()<span class="op">;</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">try</span> {</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>        <span class="kw">const</span> bytes <span class="op">=</span> <span class="cf">await</span> (<span class="dv">0</span><span class="op">,</span> preview_project_js_1<span class="op">.</span><span class="at">writeCbt</span>)(packageState)<span class="op">;</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> { bytes<span class="op">,</span> <span class="dt">name</span><span class="op">:</span> (<span class="dv">0</span><span class="op">,</span> preview_project_js_1<span class="op">.</span><span class="at">projectFileName</span>)(projectName <span class="op">||</span> <span class="st">"untitled.cbt"</span>) }<span class="op">;</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    } <span class="cf">finally</span> { savingProject <span class="op">=</span> <span class="kw">false</span><span class="op">;</span> <span class="fu">syncFileStatus</span>()<span class="op">;</span> }</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>globalThis<span class="op">.</span><span class="at">ChainEdiTTransfer</span> <span class="op">=</span> <span class="bu">Object</span><span class="op">.</span><span class="fu">freeze</span>({</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">exportPackage</span><span class="op">:</span> exportTransferPackage<span class="op">,</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">canExport</span><span class="op">:</span> () <span class="kw">=&gt;</span> <span class="op">!!</span>documentState <span class="op">&amp;&amp;</span> <span class="op">!!</span>packageState <span class="op">&amp;&amp;</span> <span class="op">!</span>loadingPackage <span class="op">&amp;&amp;</span> <span class="op">!</span>savingProject</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>flushDrafts()</code> 提交待处理输入，<code>stashActiveChart()</code> 将当前 chart 写回工程，随后由 <code>writeCbt(packageState)</code> 序列化完整包。<code>preview_project_js_1</code> 是单文件构建后的模块引用名。</p>
+<p><code>savingProject</code> 用于协调打包与其他文件操作，完成后在 <code>finally</code> 中释放。接口返回字节和文件名，保留原有的磁盘保存状态。</p>
+</section>
+<section id="对接导入接口" class="level3">
+<h3 class="anchored" data-anchor-id="对接导入接口">2. 对接导入接口</h3>
+<p>传输层处理 <code>Uint8Array</code>、文件名和大小，接收端通过 <code>ChainPhyT.importPackage(file)</code> 完成解包和载入。两端沿用各自的工程读写逻辑，网络模块只负责将这份工程快照完整交付。</p>
+</section>
+</section>
+<section id="三配对与信令交换" class="level2">
+<h2 class="anchored" data-anchor-id="三配对与信令交换">三、配对与信令交换</h2>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class="figure"><p></p>
+<div>
+<pre class="mermaid mermaid-js">sequenceDiagram
+    participant C as CET
+    participant S as 配对服务
+    participant P as CPT
+    C-&gt;&gt;C: 创建 Offer，收集本地候选
+    C-&gt;&gt;S: HTTPS 提交完整 Offer
+    S--&gt;&gt;C: 返回房间、凭据与 WSS 地址
+    C-&gt;&gt;S: 建立短时 WebSocket
+    Note over C,P: 手机扫描配对二维码
+    P-&gt;&gt;S: HTTPS 读取本轮邀请
+    S--&gt;&gt;P: 返回完整 Offer
+    P-&gt;&gt;P: 应用 Offer，生成并收集 Answer
+    P-&gt;&gt;S: HTTPS 提交完整 Answer
+    S--&gt;&gt;C: 经 WebSocket 推送 Answer
+    C-&gt;&gt;C: 应用 Answer
+    C-&gt;&gt;P: ICE 检查、底层连接与应用握手
+    P--&gt;&gt;C: 双向确认
+    C-&gt;&gt;S: 关闭配对 WebSocket
+    C-&gt;&gt;P: 通过 DataChannel 发送 CBT
+    P--&gt;&gt;C: 返回校验与载入结果
+</pre>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<section id="电脑端创建-offer" class="level3">
+<h3 class="anchored" data-anchor-id="电脑端创建-offer">1. 电脑端创建 Offer</h3>
+<p><code>senderRound()</code> 完成地址校验后，将 <code>state.iceUrls</code> 设为空数组；<code>newPeer()</code> 使用 <code>new RTCPeerConnection({ iceServers: [] })</code> 创建连接。随后生成 Offer 并提交到云端：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>state<span class="op">.</span><span class="at">attempt</span> <span class="op">=</span> CetTransfer<span class="op">.</span><span class="fu">newId</span>()<span class="op">;</span> state<span class="op">.</span><span class="at">session</span> <span class="op">=</span> state<span class="op">.</span><span class="at">attempt</span><span class="op">;</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> epoch <span class="op">=</span> state<span class="op">.</span><span class="at">epoch</span><span class="op">,</span> pc <span class="op">=</span> <span class="fu">newPeer</span>()<span class="op">;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="fu">attachChannel</span>(pc<span class="op">.</span><span class="fu">createDataChannel</span>(<span class="st">'cet2cpt-cbt-v1'</span><span class="op">,</span> { <span class="dt">ordered</span><span class="op">:</span> <span class="kw">true</span> })<span class="op">,</span> pc)<span class="op">;</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="fu">status</span>(<span class="st">'正在本机收集完整连接信息…'</span>)<span class="op">;</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="cf">await</span> pc<span class="op">.</span><span class="fu">setLocalDescription</span>(<span class="cf">await</span> pc<span class="op">.</span><span class="fu">createOffer</span>())<span class="op">;</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> offer <span class="op">=</span> <span class="cf">await</span> <span class="fu">gathered</span>(pc)<span class="op">;</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (state<span class="op">.</span><span class="at">pc</span> <span class="op">!==</span> pc <span class="op">||</span> state<span class="op">.</span><span class="at">epoch</span> <span class="op">!==</span> epoch) <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> started <span class="op">=</span> <span class="bu">performance</span><span class="op">.</span><span class="fu">now</span>()<span class="op">;</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> opened <span class="op">=</span> <span class="cf">await</span> <span class="fu">post</span>(fresh <span class="op">?</span> { <span class="dt">action</span><span class="op">:</span> <span class="st">'create'</span><span class="op">,</span> <span class="dt">installToken</span><span class="op">:</span> config<span class="op">.</span><span class="at">installToken</span><span class="op">,</span> <span class="dt">client</span><span class="op">:</span> state<span class="op">.</span><span class="at">client</span><span class="op">,</span> <span class="dt">attempt</span><span class="op">:</span> state<span class="op">.</span><span class="at">attempt</span><span class="op">,</span> offer<span class="op">,</span> <span class="dt">iceUrls</span><span class="op">:</span> state<span class="op">.</span><span class="at">iceUrls</span> } <span class="op">:</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>  { <span class="dt">action</span><span class="op">:</span> <span class="st">'offer'</span><span class="op">,</span> <span class="op">...</span><span class="fu">identity</span>()<span class="op">,</span> offer<span class="op">,</span> <span class="dt">iceUrls</span><span class="op">:</span> state<span class="op">.</span><span class="at">iceUrls</span> })<span class="op">;</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (state<span class="op">.</span><span class="at">pc</span> <span class="op">!==</span> pc <span class="op">||</span> state<span class="op">.</span><span class="at">epoch</span> <span class="op">!==</span> epoch) <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (fresh) { state<span class="op">.</span><span class="at">room</span> <span class="op">=</span> opened<span class="op">.</span><span class="at">room</span><span class="op">;</span> state<span class="op">.</span><span class="at">key</span> <span class="op">=</span> opened<span class="op">.</span><span class="at">senderKey</span><span class="op">;</span> state<span class="op">.</span><span class="at">receiverKey</span> <span class="op">=</span> opened<span class="op">.</span><span class="at">receiverKey</span><span class="op">;</span> }</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (<span class="op">!</span><span class="ss">/</span><span class="sc">^[a-f0-9]{32}$</span><span class="ss">/</span><span class="op">.</span><span class="fu">test</span>(state<span class="op">.</span><span class="at">room</span>) <span class="op">||</span> <span class="op">!</span><span class="ss">/</span><span class="sc">^[a-f0-9]{48}$</span><span class="ss">/</span><span class="op">.</span><span class="fu">test</span>(state<span class="op">.</span><span class="at">key</span>)) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'云端返回的配对凭据无效。'</span>)<span class="op">;</span></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>state<span class="op">.</span><span class="at">expiresAt</span> <span class="op">=</span> opened<span class="op">.</span><span class="at">expiresAt</span><span class="op">;</span> <span class="fu">setWindow</span>(opened<span class="op">,</span> started)<span class="op">;</span> <span class="fu">rememberPair</span>()<span class="op">;</span> <span class="fu">showPairCode</span>()<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>这里用三个标识区分配对和连接状态：<code>room</code> 对应可复用的配对房间，<code>attempt</code> 标识本轮连接，<code>epoch</code> 记录页面内的操作轮次。用户重新连接或解除配对后，旧任务通过 <code>pc</code> 和 <code>epoch</code> 检查退出，避免异步返回的结果写入新状态。</p>
+<p><code>fresh</code> 决定调用 <code>create</code> 还是 <code>offer</code>：前者建立新房间，后者在原有房间中开启新一轮。创建邀请时同时取得 WSS 地址，减少一次单独获取地址的请求。</p>
+</section>
+<section id="收集-ice-候选" class="level3">
+<h3 class="anchored" data-anchor-id="收集-ice-候选">2. 收集 ICE 候选</h3>
+<p>为控制信令消息数量，我们选择等待候选进入本地 SDP，再集中提交。<code>gathered()</code> 负责这一阶段的等待：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="kw">async</span> <span class="kw">function</span> <span class="fu">gathered</span>(pc) {</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (state<span class="op">.</span><span class="at">pc</span> <span class="op">!==</span> pc <span class="op">||</span> state<span class="op">.</span><span class="at">stopped</span>) <span class="cf">throw</span> <span class="bu">Object</span><span class="op">.</span><span class="fu">assign</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'连接准备已取消。'</span>)<span class="op">,</span> { <span class="dt">name</span><span class="op">:</span> <span class="st">'AbortError'</span> })<span class="op">;</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (pc<span class="op">.</span><span class="at">iceGatheringState</span> <span class="op">!==</span> <span class="st">'complete'</span>) <span class="cf">await</span> <span class="kw">new</span> <span class="bu">Promise</span>((resolve<span class="op">,</span> reject) <span class="kw">=&gt;</span> {</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> timer<span class="op">;</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> clean <span class="op">=</span> () <span class="kw">=&gt;</span> { <span class="pp">clearTimeout</span>(timer)<span class="op">;</span> pc<span class="op">.</span><span class="fu">removeEventListener</span>(<span class="st">'icegatheringstatechange'</span><span class="op">,</span> check)<span class="op">;</span> <span class="cf">if</span> (state<span class="op">.</span><span class="at">gatherCancel</span> <span class="op">===</span> cancel) state<span class="op">.</span><span class="at">gatherCancel</span> <span class="op">=</span> <span class="kw">null</span><span class="op">;</span> }<span class="op">;</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> cancel <span class="op">=</span> () <span class="kw">=&gt;</span> { <span class="fu">clean</span>()<span class="op">;</span> <span class="fu">reject</span>(<span class="bu">Object</span><span class="op">.</span><span class="fu">assign</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'地址收集已取消。'</span>)<span class="op">,</span> { <span class="dt">name</span><span class="op">:</span> <span class="st">'AbortError'</span> }))<span class="op">;</span> }<span class="op">;</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> check <span class="op">=</span> () <span class="kw">=&gt;</span> { <span class="cf">if</span> (pc<span class="op">.</span><span class="at">iceGatheringState</span> <span class="op">===</span> <span class="st">'complete'</span>) { <span class="fu">clean</span>()<span class="op">;</span> <span class="fu">resolve</span>()<span class="op">;</span> } }<span class="op">;</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    state<span class="op">.</span><span class="at">gatherCancel</span> <span class="op">=</span> cancel<span class="op">;</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    pc<span class="op">.</span><span class="fu">addEventListener</span>(<span class="st">'icegatheringstatechange'</span><span class="op">,</span> check)<span class="op">;</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    timer <span class="op">=</span> <span class="pp">setTimeout</span>(() <span class="kw">=&gt;</span> {</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>      <span class="fu">clean</span>()<span class="op">;</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (pc<span class="op">.</span><span class="at">localDescription</span> <span class="op">&amp;&amp;</span> <span class="ss">/</span><span class="sc">^</span><span class="ss">a=candidate:/m</span><span class="op">.</span><span class="fu">test</span>(pc<span class="op">.</span><span class="at">localDescription</span><span class="op">.</span><span class="at">sdp</span> <span class="op">||</span> <span class="st">''</span>)) {</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>        <span class="fu">log</span>(<span class="st">'地址收集等待已达 8 秒，以当前已收集候选一次提交；后续候选不会追加云端调用。'</span>)<span class="op">;</span> <span class="fu">resolve</span>()<span class="op">;</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>      } <span class="cf">else</span> <span class="fu">reject</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'地址收集超过 8 秒，尚无可用候选。请检查当前网络与 VPN 设置后重试。'</span>))<span class="op">;</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>    }<span class="op">,</span> <span class="dv">8000</span>)<span class="op">;</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>    <span class="fu">check</span>()<span class="op">;</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>  })<span class="op">;</span></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (state<span class="op">.</span><span class="at">pc</span> <span class="op">!==</span> pc <span class="op">||</span> state<span class="op">.</span><span class="at">stopped</span> <span class="op">||</span> state<span class="op">.</span><span class="at">paused</span>) <span class="cf">throw</span> <span class="bu">Object</span><span class="op">.</span><span class="fu">assign</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'连接准备已取消。'</span>)<span class="op">,</span> { <span class="dt">name</span><span class="op">:</span> <span class="st">'AbortError'</span> })<span class="op">;</span></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> result <span class="op">=</span> pc<span class="op">.</span><span class="at">localDescription</span><span class="op">;</span></span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="op">!</span>result <span class="op">||</span> <span class="kw">typeof</span> result<span class="op">.</span><span class="at">sdp</span> <span class="op">!==</span> <span class="st">'string'</span> <span class="op">||</span> result<span class="op">.</span><span class="at">sdp</span><span class="op">.</span><span class="at">length</span> <span class="op">&gt;</span> <span class="dv">24000</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'本机未生成有效的完整连接信息。'</span>)<span class="op">;</span></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span> { <span class="dt">type</span><span class="op">:</span> result<span class="op">.</span><span class="at">type</span><span class="op">,</span> <span class="dt">sdp</span><span class="op">:</span> result<span class="op">.</span><span class="at">sdp</span> }<span class="op">;</span></span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>收集状态达到 <code>complete</code> 时，函数结束等待。若 8 秒后仍未完成，则使用当前已有的候选继续；尚无候选时抛出错误。<code>clean()</code> 统一移除监听和定时器，<code>gatherCancel</code> 则用于主动取消等待。</p>
+<p>集中提交使云端请求数量与候选数量脱钩，代价是需要等待本地收集，并可能舍弃超时后出现的候选。对于以局域网为主的使用场景，我们选择用这部分等待换取较稳定的调用预算。</p>
+</section>
+<section id="生成配对二维码" class="level3">
+<h3 class="anchored" data-anchor-id="生成配对二维码">3. 生成配对二维码</h3>
+<p><code>showPairCode()</code> 将配对信息写入 CPT 链接，再生成二维码：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> mobile <span class="op">=</span> <span class="kw">new</span> <span class="fu">URL</span>(<span class="fu">$</span>(<span class="st">'receiverURL'</span>)<span class="op">.</span><span class="at">value</span><span class="op">.</span><span class="fu">trim</span>())<span class="op">;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (mobile<span class="op">.</span><span class="at">protocol</span> <span class="op">!==</span> <span class="st">'https:'</span> <span class="op">||</span> mobile<span class="op">.</span><span class="at">username</span> <span class="op">||</span> mobile<span class="op">.</span><span class="at">password</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'请填写新版 CPT 的完整 HTTPS 网址。'</span>)<span class="op">;</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>mobile<span class="op">.</span><span class="at">hash</span> <span class="op">=</span> <span class="kw">new</span> <span class="fu">URLSearchParams</span>({ <span class="dt">ct</span><span class="op">:</span> <span class="st">'2'</span><span class="op">,</span> <span class="dt">room</span><span class="op">:</span> state<span class="op">.</span><span class="at">room</span><span class="op">,</span> <span class="dt">key</span><span class="op">:</span> state<span class="op">.</span><span class="at">receiverKey</span><span class="op">,</span> <span class="dt">endpoint</span><span class="op">:</span> state<span class="op">.</span><span class="at">endpoint</span> })<span class="op">.</span><span class="fu">toString</span>()<span class="op">;</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="fu">$</span>(<span class="st">'pairLink'</span>)<span class="op">.</span><span class="at">value</span> <span class="op">=</span> mobile<span class="op">.</span><span class="at">href</span><span class="op">;</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> qr <span class="op">=</span> <span class="fu">qrcode</span>(<span class="dv">0</span><span class="op">,</span> <span class="st">'M'</span>)<span class="op">;</span> qr<span class="op">.</span><span class="fu">addData</span>(mobile<span class="op">.</span><span class="at">href</span>)<span class="op">;</span> qr<span class="op">.</span><span class="fu">make</span>()<span class="op">;</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="fu">$</span>(<span class="st">'qr'</span>)<span class="op">.</span><span class="at">innerHTML</span> <span class="op">=</span> qr<span class="op">.</span><span class="fu">createSvgTag</span>({ <span class="dt">cellSize</span><span class="op">:</span> <span class="dv">5</span><span class="op">,</span> <span class="dt">margin</span><span class="op">:</span> <span class="dv">20</span><span class="op">,</span> <span class="dt">scalable</span><span class="op">:</span> <span class="kw">true</span> })<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>链接 fragment 包含协议标识、房间、接收端凭据和服务地址。发送端与接收端各持一份凭据，手机使用二维码中的接收端凭据加入房间。</p>
+<p>CPT 支持系统扫码器打开链接，也支持在已打开的页面内扫码配对。</p>
+</section>
+<section id="手机读取-offer-并提交-answer" class="level3">
+<h3 class="anchored" data-anchor-id="手机读取-offer-并提交-answer">4. 手机读取 Offer 并提交 Answer</h3>
+<p>CPT 的 <code>receiverRound()</code> 先读取电脑的邀请，设置远端描述，再生成并提交 Answer：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> started <span class="op">=</span> <span class="bu">performance</span><span class="op">.</span><span class="fu">now</span>()<span class="op">,</span> opened <span class="op">=</span> <span class="cf">await</span> <span class="fu">post</span>({ <span class="dt">action</span><span class="op">:</span> <span class="st">'read'</span><span class="op">,</span> <span class="op">...</span><span class="fu">identity</span>() })<span class="op">;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (state<span class="op">.</span><span class="at">stopped</span> <span class="op">||</span> state<span class="op">.</span><span class="at">epoch</span> <span class="op">!==</span> epoch) <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>state<span class="op">.</span><span class="at">iceUrls</span> <span class="op">=</span> <span class="fu">validIceUrls</span>(opened<span class="op">.</span><span class="at">iceUrls</span> <span class="op">||</span> [])<span class="op">;</span> state<span class="op">.</span><span class="at">expiresAt</span> <span class="op">=</span> opened<span class="op">.</span><span class="at">expiresAt</span><span class="op">;</span> <span class="fu">setWindow</span>(opened<span class="op">,</span> started)<span class="op">;</span> <span class="fu">rememberPair</span>()<span class="op">;</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> pc <span class="op">=</span> <span class="fu">newPeer</span>()<span class="op">;</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (<span class="op">!</span>opened<span class="op">.</span><span class="at">offer</span> <span class="op">||</span> opened<span class="op">.</span><span class="at">offer</span><span class="op">.</span><span class="at">type</span> <span class="op">!==</span> <span class="st">'offer'</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'电脑邀请类型无效。'</span>)<span class="op">;</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="cf">await</span> pc<span class="op">.</span><span class="fu">setRemoteDescription</span>(<span class="fu">remoteDescription</span>(opened<span class="op">.</span><span class="at">offer</span>))<span class="op">;</span> counters<span class="op">.</span><span class="at">offerReceived</span><span class="op">++;</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="fu">status</span>(<span class="st">'正在本机准备完整回复…'</span>)<span class="op">;</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="cf">await</span> pc<span class="op">.</span><span class="fu">setLocalDescription</span>(<span class="cf">await</span> pc<span class="op">.</span><span class="fu">createAnswer</span>())<span class="op">;</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> answer <span class="op">=</span> <span class="cf">await</span> <span class="fu">gathered</span>(pc)<span class="op">;</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (state<span class="op">.</span><span class="at">pc</span> <span class="op">!==</span> pc <span class="op">||</span> state<span class="op">.</span><span class="at">epoch</span> <span class="op">!==</span> epoch <span class="op">||</span> <span class="op">!</span><span class="fu">activeWindow</span>()) <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span> { <span class="cf">await</span> <span class="fu">post</span>({ <span class="dt">action</span><span class="op">:</span> <span class="st">'answer'</span><span class="op">,</span> <span class="op">...</span><span class="fu">identity</span>()<span class="op">,</span> answer })<span class="op">;</span> }</span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a><span class="cf">catch</span> (error) { <span class="cf">if</span> (<span class="op">!</span>state<span class="op">.</span><span class="at">ready</span> <span class="op">||</span> state<span class="op">.</span><span class="at">pc</span> <span class="op">!==</span> pc) <span class="cf">throw</span> error<span class="op">;</span> <span class="fu">log</span>(<span class="st">'HTTP 回执未完成，但设备直连已双向确认，不重复提交回复。'</span>)<span class="op">;</span> }</span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (state<span class="op">.</span><span class="at">pc</span> <span class="op">!==</span> pc <span class="op">||</span> state<span class="op">.</span><span class="at">epoch</span> <span class="op">!==</span> epoch) <span class="cf">return</span><span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>手机同样等待本地候选收集后一次提交回复。<code>iceUrls</code> 按协议字段校验，窗口剩余时间与配对信息随响应一起保存。</p>
+<p><code>catch</code> 处理了 HTTP 回执异常、设备直连却已完成双向确认的情况：此时沿用已经建立的连接，省去重复提交 Answer 的请求。其他错误继续交给外层处理。</p>
+</section>
+</section>
+<section id="四处理信令时序与重复消息" class="level2">
+<h2 class="anchored" data-anchor-id="四处理信令时序与重复消息">四、处理信令时序与重复消息</h2>
+<section id="补发提前到达的-answer" class="level3">
+<h3 class="anchored" data-anchor-id="补发提前到达的-answer">1. 补发提前到达的 Answer</h3>
+<p>手机处理邀请与电脑建立 WSS 可以同时进行，因此 Answer 可能早于电脑的 WebSocket 登记。云函数先保存回复，再读取房间中的连接信息尝试投递：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span>(input<span class="op">.</span><span class="at">action</span><span class="op">===</span><span class="st">'answer'</span>) {</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">let</span> room<span class="op">=</span><span class="cf">await</span> <span class="fu">auth</span>(input<span class="op">,</span><span class="st">'receiver'</span>)<span class="op">;</span><span class="fu">active</span>(room<span class="op">,</span>input<span class="op">.</span><span class="at">attempt</span>)<span class="op">;</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span>(<span class="op">!</span>room<span class="op">.</span><span class="at">receiverClient</span>)<span class="fu">fail</span>(<span class="st">'BAD_ROLE'</span><span class="op">,</span><span class="dv">403</span>)<span class="op">;</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> answer<span class="op">=</span><span class="fu">description</span>(input<span class="op">.</span><span class="at">answer</span><span class="op">,</span><span class="st">'answer'</span>)<span class="op">;</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span>(room<span class="op">.</span><span class="at">answer</span><span class="op">&amp;&amp;</span>room<span class="op">.</span><span class="at">answer</span><span class="op">!==</span>answer)<span class="fu">fail</span>(<span class="st">'ANSWER_ALREADY_SENT'</span><span class="op">,</span><span class="dv">409</span>)<span class="op">;</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span>(<span class="op">!</span>room<span class="op">.</span><span class="at">answer</span>) {</span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> updated<span class="op">=</span><span class="cf">await</span> <span class="fu">rooms</span>()<span class="op">.</span><span class="fu">where</span>({<span class="dt">_id</span><span class="op">:</span>room<span class="op">.</span><span class="at">_id</span><span class="op">,</span><span class="dt">attempt</span><span class="op">:</span>room<span class="op">.</span><span class="at">attempt</span><span class="op">,</span><span class="dt">answer</span><span class="op">:</span><span class="st">''</span><span class="op">,</span><span class="dt">closedFlag</span><span class="op">:</span><span class="st">'open'</span><span class="op">,</span><span class="dt">signalEnded</span><span class="op">:</span><span class="st">'no'</span>})<span class="op">.</span><span class="fu">update</span>({answer})<span class="op">;</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span>(<span class="op">!</span>updated<span class="op">.</span><span class="at">updated</span>)<span class="fu">fail</span>(<span class="st">'STALE_ATTEMPT'</span><span class="op">,</span><span class="dv">409</span>)<span class="op">;</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>  }</span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>  <span class="co">// Re-read after writing: either this request or the connection handler</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>  <span class="co">// must observe both fields, including answer-before-socket races.</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>  room<span class="op">=</span><span class="cf">await</span> <span class="fu">read</span>(room<span class="op">.</span><span class="at">_id</span>)<span class="op">;</span><span class="fu">active</span>(room<span class="op">,</span>input<span class="op">.</span><span class="at">attempt</span>)<span class="op">;</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> delivered<span class="op">=</span><span class="cf">await</span> <span class="fu">send</span>(room<span class="op">.</span><span class="at">senderConn</span><span class="op">,</span>{<span class="dt">type</span><span class="op">:</span><span class="st">'answer'</span><span class="op">,</span><span class="dt">attempt</span><span class="op">:</span>room<span class="op">.</span><span class="at">attempt</span><span class="op">,</span><span class="dt">answer</span><span class="op">:</span><span class="bu">JSON</span><span class="op">.</span><span class="fu">parse</span>(room<span class="op">.</span><span class="at">answer</span>)})<span class="op">;</span></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span> <span class="fu">response</span>(<span class="dv">200</span><span class="op">,</span>{<span class="dt">ok</span><span class="op">:</span><span class="kw">true</span><span class="op">,</span>delivered<span class="op">,...</span><span class="fu">timing</span>(room)})<span class="op">;</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>onWebsocketConnection</code> 完成登记后，也会重新读取房间，补发已经保存的 Answer：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> current<span class="op">=</span><span class="cf">await</span> <span class="fu">read</span>(room<span class="op">.</span><span class="at">_id</span>)<span class="op">;</span><span class="fu">active</span>(current<span class="op">,</span>input<span class="op">.</span><span class="at">attempt</span>)<span class="op">;</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="cf">await</span> <span class="fu">send</span>(<span class="bu">event</span><span class="op">.</span><span class="at">connectionId</span><span class="op">,</span>{<span class="dt">type</span><span class="op">:</span><span class="st">'hello'</span><span class="op">,...</span><span class="fu">timing</span>(current)})<span class="op">;</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span>(current<span class="op">.</span><span class="at">answer</span>)<span class="cf">await</span> <span class="fu">send</span>(<span class="bu">event</span><span class="op">.</span><span class="at">connectionId</span><span class="op">,</span>{<span class="dt">type</span><span class="op">:</span><span class="st">'answer'</span><span class="op">,</span><span class="dt">attempt</span><span class="op">:</span>current<span class="op">.</span><span class="at">attempt</span><span class="op">,</span><span class="dt">answer</span><span class="op">:</span><span class="bu">JSON</span><span class="op">.</span><span class="fu">parse</span>(current<span class="op">.</span><span class="at">answer</span>)})<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>这两个入口共同覆盖了先回复、后连接，以及先连接、后回复的时序。更新时校验当前轮次，客户端再处理可能出现的重复投递。</p>
+</section>
+<section id="隔离旧轮次与重复回复" class="level3">
+<h3 class="anchored" data-anchor-id="隔离旧轮次与重复回复">2. 隔离旧轮次与重复回复</h3>
+<p>电脑通过 <code>receiveAnswer()</code> 筛选并应用回复：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">async</span> <span class="kw">function</span> <span class="fu">receiveAnswer</span>(message<span class="op">,</span> pc) {</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (state<span class="op">.</span><span class="at">pc</span> <span class="op">!==</span> pc <span class="op">||</span> state<span class="op">.</span><span class="at">ready</span> <span class="op">||</span> <span class="op">!</span><span class="fu">activeWindow</span>() <span class="op">||</span> message<span class="op">.</span><span class="at">attempt</span> <span class="op">!==</span> state<span class="op">.</span><span class="at">attempt</span> <span class="op">||</span> pc<span class="op">.</span><span class="at">ctAnswerApplied</span>) <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (message<span class="op">.</span><span class="at">answer</span> <span class="op">&amp;&amp;</span> message<span class="op">.</span><span class="at">answer</span><span class="op">.</span><span class="at">type</span> <span class="op">!==</span> <span class="st">'answer'</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'收到的手机回复类型无效。'</span>)<span class="op">;</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>  pc<span class="op">.</span><span class="at">ctAnswerApplied</span> <span class="op">=</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>  <span class="cf">await</span> pc<span class="op">.</span><span class="fu">setRemoteDescription</span>(<span class="fu">remoteDescription</span>(message<span class="op">.</span><span class="at">answer</span>))<span class="op">;</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (state<span class="op">.</span><span class="at">pc</span> <span class="op">!==</span> pc) <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>  counters<span class="op">.</span><span class="at">answerReceived</span><span class="op">++;</span> counters<span class="op">.</span><span class="at">candidatesApplied</span> <span class="op">=</span> counters<span class="op">.</span><span class="at">candidatesReceived</span><span class="op">;</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">log</span>(<span class="st">'已收到手机完整回复，正在建立设备直连。'</span>)<span class="op">;</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>attempt</code> 用于筛掉旧轮次消息，<code>ctAnswerApplied</code> 保证本轮 Answer 只应用一次。由于 <code>setRemoteDescription()</code> 是异步操作，完成后还会核对连接对象，再更新统计和日志。</p>
+</section>
+</section>
+<section id="五控制配对阶段的调用次数" class="level2">
+<h2 class="anchored" data-anchor-id="五控制配对阶段的调用次数">五、控制配对阶段的调用次数</h2>
+<p>早期测试中，云函数调用次数增长较快。uniCloud 的 WebSocket 网关会将连接、消息、断开等事件交给云函数处理，[5] 因此保活频率和重连策略也需要纳入预算。</p>
+<p>最终客户端采用 40 秒窗口、10 秒保活、每轮最多 3 条保活。窗口设置如下：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">function</span> <span class="fu">setWindow</span>(data<span class="op">,</span> requestStarted) {</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="op">!</span><span class="bu">Number</span><span class="op">.</span><span class="fu">isFinite</span>(data<span class="op">.</span><span class="at">remainingMs</span>) <span class="op">||</span> data<span class="op">.</span><span class="at">remainingMs</span> <span class="op">&lt;=</span> <span class="dv">0</span> <span class="op">||</span> <span class="op">!</span><span class="ss">/</span><span class="sc">^[a-f0-9]{32}$</span><span class="ss">/</span><span class="op">.</span><span class="fu">test</span>(data<span class="op">.</span><span class="at">attempt</span> <span class="op">||</span> <span class="st">''</span>)) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'本轮等待已结束，请在电脑重新连接后再让手机重试。'</span>)<span class="op">;</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> remaining <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(PAIR_WINDOW_MS<span class="op">,</span> data<span class="op">.</span><span class="at">remainingMs</span>) <span class="op">-</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">max</span>(<span class="dv">0</span><span class="op">,</span> <span class="bu">performance</span><span class="op">.</span><span class="fu">now</span>() <span class="op">-</span> requestStarted)<span class="op">;</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (remaining <span class="op">&lt;=</span> <span class="dv">0</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'配对响应已超过本轮等待期限，请手动重试。'</span>)<span class="op">;</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>  state<span class="op">.</span><span class="at">attempt</span> <span class="op">=</span> data<span class="op">.</span><span class="at">attempt</span><span class="op">;</span> state<span class="op">.</span><span class="at">session</span> <span class="op">=</span> data<span class="op">.</span><span class="at">attempt</span><span class="op">;</span> state<span class="op">.</span><span class="at">paused</span> <span class="op">=</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>  state<span class="op">.</span><span class="at">windowEnd</span> <span class="op">=</span> <span class="bu">performance</span><span class="op">.</span><span class="fu">now</span>() <span class="op">+</span> remaining<span class="op">;</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>  <span class="pp">clearTimeout</span>(state<span class="op">.</span><span class="at">windowTimer</span>)<span class="op">;</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>  state<span class="op">.</span><span class="at">windowTimer</span> <span class="op">=</span> <span class="pp">setTimeout</span>(() <span class="kw">=&gt;</span> {</span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (<span class="op">!</span>state<span class="op">.</span><span class="at">ready</span> <span class="op">&amp;&amp;</span> <span class="op">!</span>state<span class="op">.</span><span class="at">stopped</span> <span class="op">&amp;&amp;</span> <span class="op">!</span>state<span class="op">.</span><span class="at">paused</span>) <span class="fu">pauseRound</span>(<span class="st">'本轮等待已达到 40 秒，已暂停云端连接。请在电脑开启新一轮，再在手机点击重新连接。'</span>)<span class="op">;</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>  }<span class="op">,</span> remaining)<span class="op">;</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>客户端根据服务端返回的 <code>remainingMs</code> 扣除请求耗时，再用 <code>performance.now()</code> 维护本地截止时间，避免依赖设备之间的时钟同步。</p>
+<p>窗口到期后，统一执行清理：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">function</span> <span class="fu">pauseRound</span>(message) {</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>  state<span class="op">.</span><span class="at">paused</span> <span class="op">=</span> <span class="kw">true</span><span class="op">;</span> state<span class="op">.</span><span class="at">windowEnd</span> <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> state<span class="op">.</span><span class="at">epoch</span><span class="op">++;</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">dropSignal</span>()<span class="op">;</span> <span class="fu">dropPeer</span>()<span class="op">;</span> <span class="fu">abortPosts</span>()<span class="op">;</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">status</span>(message<span class="op">,</span> <span class="st">'bad'</span>)<span class="op">;</span> <span class="fu">log</span>(message)<span class="op">;</span> <span class="fu">updateButtons</span>()<span class="op">;</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>信令连接、PeerConnection 和未完成的 HTTP 请求在此结束，<code>epoch++</code> 同时使旧任务失效。</p>
+<p>WSS 收到本轮 <code>hello</code> 后，启动保活定时器：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>state<span class="op">.</span><span class="at">signalHeartbeatTimer</span> <span class="op">=</span> <span class="pp">setInterval</span>(() <span class="kw">=&gt;</span> {</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (state<span class="op">.</span><span class="at">ws</span> <span class="op">!==</span> socket <span class="op">||</span> state<span class="op">.</span><span class="at">ready</span> <span class="op">||</span> state<span class="op">.</span><span class="at">stopped</span> <span class="op">||</span> state<span class="op">.</span><span class="at">paused</span>) <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="op">!</span><span class="fu">activeWindow</span>()) { <span class="fu">pauseRound</span>(<span class="st">'本轮 40 秒等待已结束，请手动重新连接。'</span>)<span class="op">;</span> <span class="cf">return</span><span class="op">;</span> }</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="bu">document</span><span class="op">.</span><span class="at">hidden</span> <span class="op">||</span> state<span class="op">.</span><span class="at">roundBeats</span> <span class="op">&gt;=</span> HEARTBEAT_LIMIT) <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>  state<span class="op">.</span><span class="at">roundBeats</span><span class="op">++;</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>  <span class="cf">try</span> { socket<span class="op">.</span><span class="fu">send</span>(<span class="bu">JSON</span><span class="op">.</span><span class="fu">stringify</span>({ <span class="op">...</span><span class="fu">identity</span>()<span class="op">,</span> <span class="dt">type</span><span class="op">:</span> <span class="st">'keepalive'</span><span class="op">,</span> <span class="dt">seq</span><span class="op">:</span> state<span class="op">.</span><span class="at">roundBeats</span> }))<span class="op">;</span> state<span class="op">.</span><span class="at">beats</span><span class="op">++;</span> <span class="fu">updateButtons</span>()<span class="op">;</span> }</span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>  <span class="cf">catch</span> (_) { <span class="fu">failPeer</span>(<span class="st">'云端配对连接已断开。'</span>)<span class="op">;</span> }</span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>}<span class="op">,</span> HEARTBEAT_MS)<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>服务端校验绑定连接和保活序号：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span>(room<span class="op">.</span><span class="at">senderConn</span><span class="op">!==</span><span class="bu">event</span><span class="op">.</span><span class="at">connectionId</span>)<span class="fu">fail</span>(<span class="st">'STALE_CONNECTION'</span><span class="op">,</span><span class="dv">409</span>)<span class="op">;</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span>(input<span class="op">.</span><span class="at">type</span><span class="op">!==</span><span class="st">'keepalive'</span><span class="op">||!</span><span class="bu">Number</span><span class="op">.</span><span class="fu">isInteger</span>(input<span class="op">.</span><span class="at">seq</span>)<span class="op">||</span>input<span class="op">.</span><span class="at">seq</span><span class="op">&lt;</span><span class="dv">1</span><span class="op">||</span>input<span class="op">.</span><span class="at">seq</span><span class="op">&gt;</span><span class="dv">3</span>)<span class="fu">fail</span>(<span class="st">'HEARTBEAT_LIMIT'</span><span class="op">,</span><span class="dv">429</span>)<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>按正常流程计算，电脑提交、WSS 建立、手机读取、手机提交、WSS 断开，共 5 次处理事件；加上最多 3 条保活，再预留异常余量，形成单轮约 10 次的设计预算。手动重连按新一轮计算。</p>
+<p>直连完成双向确认后，<code>linkReady()</code> 调用 <code>dropSignal()</code> 结束云端等待，后续收发与心跳均使用 DataChannel。</p>
+</section>
+<section id="六分块传输与背压控制" class="level2">
+<h2 class="anchored" data-anchor-id="六分块传输与背压控制">六、分块传输与背压控制</h2>
+<p>DataChannel 使用有序、可靠传输，文件协议在此基础上定义接收确认、分块、进度和导入回执。[2]</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>消息</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>file-start</code> / <code>file-accept</code></td>
+<td>声明文件，并确认本次可以接收</td>
+</tr>
+<tr class="even">
+<td>二进制消息</td>
+<td>顺序发送 CBT 块</td>
+</tr>
+<tr class="odd">
+<td><code>file-progress</code></td>
+<td>回报实际接收字节数</td>
+</tr>
+<tr class="even">
+<td><code>file-end</code> / <code>file-complete</code></td>
+<td>触发校验和导入，返回结果</td>
+</tr>
+<tr class="odd">
+<td><code>file-error</code> / <code>file-cancel</code></td>
+<td>失败与取消</td>
+</tr>
+</tbody>
+</table>
+<section id="发送流程" class="level3">
+<h3 class="anchored" data-anchor-id="发送流程">1. 发送流程</h3>
+<p>传输模块的单包上限为 256 MiB，块大小为 16 KiB。<code>Pipe.send()</code> 管理一次发送的完整过程：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="kw">async</span> <span class="fu">send</span>(bytes<span class="op">,</span> name) {</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="kw">this</span><span class="op">.</span><span class="at">outgoing</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'上一份数据仍在传输。'</span>)<span class="op">;</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="op">!</span>(bytes <span class="kw">instanceof</span> <span class="bu">Uint8Array</span>) <span class="op">||</span> <span class="op">!</span>bytes<span class="op">.</span><span class="at">length</span> <span class="op">||</span> bytes<span class="op">.</span><span class="at">length</span> <span class="op">&gt;</span> MAX_BYTES) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'谱面包为空或超过 256 MiB。'</span>)<span class="op">;</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> id <span class="op">=</span> <span class="fu">newId</span>()<span class="op">;</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>  <span class="kw">this</span><span class="op">.</span><span class="at">outgoing</span> <span class="op">=</span> { id<span class="op">,</span> <span class="dt">size</span><span class="op">:</span> bytes<span class="op">.</span><span class="at">length</span> }<span class="op">;</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>  <span class="cf">try</span> {</span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">this</span><span class="op">.</span><span class="fu">emit</span>({ <span class="dt">direction</span><span class="op">:</span> <span class="st">'send'</span><span class="op">,</span> <span class="dt">phase</span><span class="op">:</span> <span class="st">'checking'</span><span class="op">,</span> <span class="dt">done</span><span class="op">:</span> <span class="dv">0</span><span class="op">,</span> <span class="dt">total</span><span class="op">:</span> bytes<span class="op">.</span><span class="at">length</span> })<span class="op">;</span></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> meta <span class="op">=</span> { <span class="dt">op</span><span class="op">:</span> <span class="st">'file-start'</span><span class="op">,</span> id<span class="op">,</span> name<span class="op">,</span> <span class="dt">size</span><span class="op">:</span> bytes<span class="op">.</span><span class="at">length</span><span class="op">,</span> <span class="dt">crc32</span><span class="op">:</span> <span class="fu">crc32</span>(bytes)<span class="op">,</span> <span class="dt">sha256</span><span class="op">:</span> <span class="cf">await</span> <span class="fu">sha256</span>(bytes) }<span class="op">;</span></span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> accepted <span class="op">=</span> <span class="kw">this</span><span class="op">.</span><span class="fu">expect</span>(<span class="st">'file-accept'</span><span class="op">,</span> id<span class="op">,</span> <span class="dv">15000</span>)<span class="op">;</span></span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">this</span><span class="op">.</span><span class="fu">control</span>(meta)<span class="op">;</span> <span class="cf">await</span> accepted<span class="op">;</span></span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> (<span class="kw">let</span> offset <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> offset <span class="op">&lt;</span> bytes<span class="op">.</span><span class="at">length</span><span class="op">;</span> offset <span class="op">+=</span> CHUNK_BYTES) {</span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (<span class="kw">this</span><span class="op">.</span><span class="at">outgoing</span><span class="op">.</span><span class="at">error</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="kw">this</span><span class="op">.</span><span class="at">outgoing</span><span class="op">.</span><span class="at">error</span>)<span class="op">;</span></span>
+<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a>      <span class="cf">await</span> <span class="kw">this</span><span class="op">.</span><span class="fu">drain</span>()<span class="op">;</span></span>
+<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a>      <span class="kw">this</span><span class="op">.</span><span class="at">channel</span><span class="op">.</span><span class="fu">send</span>(bytes<span class="op">.</span><span class="fu">subarray</span>(offset<span class="op">,</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(offset <span class="op">+</span> CHUNK_BYTES<span class="op">,</span> bytes<span class="op">.</span><span class="at">length</span>)))<span class="op">;</span></span>
+<span id="cb13-15"><a href="#cb13-15" aria-hidden="true" tabindex="-1"></a>    }</span>
+<span id="cb13-16"><a href="#cb13-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (<span class="kw">this</span><span class="op">.</span><span class="at">outgoing</span><span class="op">.</span><span class="at">error</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="kw">this</span><span class="op">.</span><span class="at">outgoing</span><span class="op">.</span><span class="at">error</span>)<span class="op">;</span></span>
+<span id="cb13-17"><a href="#cb13-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> completed <span class="op">=</span> <span class="kw">this</span><span class="op">.</span><span class="fu">expect</span>(<span class="st">'file-complete'</span><span class="op">,</span> id<span class="op">,</span> <span class="dv">60000</span>)<span class="op">;</span></span>
+<span id="cb13-18"><a href="#cb13-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">this</span><span class="op">.</span><span class="fu">control</span>({ <span class="dt">op</span><span class="op">:</span> <span class="st">'file-end'</span><span class="op">,</span> id })<span class="op">;</span></span>
+<span id="cb13-19"><a href="#cb13-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> result <span class="op">=</span> <span class="cf">await</span> completed<span class="op">;</span></span>
+<span id="cb13-20"><a href="#cb13-20" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (result<span class="op">.</span><span class="at">size</span> <span class="op">!==</span> bytes<span class="op">.</span><span class="at">length</span> <span class="op">||</span> result<span class="op">.</span><span class="at">crc32</span> <span class="op">!==</span> meta<span class="op">.</span><span class="at">crc32</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'接收完成回执不匹配。'</span>)<span class="op">;</span></span>
+<span id="cb13-21"><a href="#cb13-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">this</span><span class="op">.</span><span class="fu">emit</span>({ <span class="dt">direction</span><span class="op">:</span> <span class="st">'send'</span><span class="op">,</span> <span class="dt">phase</span><span class="op">:</span> <span class="st">'complete'</span><span class="op">,</span> <span class="dt">done</span><span class="op">:</span> bytes<span class="op">.</span><span class="at">length</span><span class="op">,</span> <span class="dt">total</span><span class="op">:</span> bytes<span class="op">.</span><span class="at">length</span> })<span class="op">;</span></span>
+<span id="cb13-22"><a href="#cb13-22" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> result<span class="op">;</span></span>
+<span id="cb13-23"><a href="#cb13-23" aria-hidden="true" tabindex="-1"></a>  } <span class="cf">catch</span> (error) {</span>
+<span id="cb13-24"><a href="#cb13-24" aria-hidden="true" tabindex="-1"></a>    <span class="cf">try</span> { <span class="kw">this</span><span class="op">.</span><span class="fu">control</span>({ <span class="dt">op</span><span class="op">:</span> <span class="st">'file-cancel'</span><span class="op">,</span> id })<span class="op">;</span> } <span class="cf">catch</span> (_) {}</span>
+<span id="cb13-25"><a href="#cb13-25" aria-hidden="true" tabindex="-1"></a>    <span class="cf">throw</span> error<span class="op">;</span></span>
+<span id="cb13-26"><a href="#cb13-26" aria-hidden="true" tabindex="-1"></a>  } <span class="cf">finally</span> { <span class="kw">this</span><span class="op">.</span><span class="fu">failWaiters</span>(id<span class="op">,</span> <span class="st">'本次传输已结束。'</span>)<span class="op">;</span> <span class="kw">this</span><span class="op">.</span><span class="at">outgoing</span> <span class="op">=</span> <span class="kw">null</span><span class="op">;</span> }</span>
+<span id="cb13-27"><a href="#cb13-27" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>发送端先生成传输 ID 和元数据，收到 <code>file-accept</code> 后开始分块发送，最后以 <code>file-end</code> 触发接收端校验，等待 <code>file-complete</code> 返回结果。</p>
+<p><code>expect()</code> 在控制消息发出前登记等待项，以消息类型和传输 ID 为索引；<code>settle()</code> 收到对应响应后结束等待：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="fu">expect</span>(op<span class="op">,</span> id<span class="op">,</span> milliseconds) {</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> key <span class="op">=</span> op <span class="op">+</span> <span class="st">':'</span> <span class="op">+</span> id<span class="op">;</span></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> promise <span class="op">=</span> <span class="kw">new</span> <span class="bu">Promise</span>((resolve<span class="op">,</span> reject) <span class="kw">=&gt;</span> {</span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> timer <span class="op">=</span> <span class="pp">setTimeout</span>(() <span class="kw">=&gt;</span> { <span class="kw">this</span><span class="op">.</span><span class="at">waiters</span><span class="op">.</span><span class="fu">delete</span>(key)<span class="op">;</span> <span class="fu">reject</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'等待手机响应超时，请重新连接后重发。'</span>))<span class="op">;</span> }<span class="op">,</span> milliseconds)<span class="op">;</span></span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">this</span><span class="op">.</span><span class="at">waiters</span><span class="op">.</span><span class="fu">set</span>(key<span class="op">,</span> { resolve<span class="op">,</span> reject<span class="op">,</span> timer })<span class="op">;</span></span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>  })<span class="op">;</span></span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a>  <span class="co">// 同步 send() 抛错时也会在 dispose/cancel 中清理；提前标记处理，避免未处理拒绝。</span></span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>  promise<span class="op">.</span><span class="fu">catch</span>(<span class="kw">function</span> () {})<span class="op">;</span></span>
+<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span> promise<span class="op">;</span></span>
+<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a><span class="fu">settle</span>(op<span class="op">,</span> id<span class="op">,</span> value) {</span>
+<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> key <span class="op">=</span> op <span class="op">+</span> <span class="st">':'</span> <span class="op">+</span> id<span class="op">,</span> waiting <span class="op">=</span> <span class="kw">this</span><span class="op">.</span><span class="at">waiters</span><span class="op">.</span><span class="fu">get</span>(key)<span class="op">;</span></span>
+<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="op">!</span>waiting) <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb14-14"><a href="#cb14-14" aria-hidden="true" tabindex="-1"></a>  <span class="pp">clearTimeout</span>(waiting<span class="op">.</span><span class="at">timer</span>)<span class="op">;</span> <span class="kw">this</span><span class="op">.</span><span class="at">waiters</span><span class="op">.</span><span class="fu">delete</span>(key)<span class="op">;</span> waiting<span class="op">.</span><span class="fu">resolve</span>(value)<span class="op">;</span></span>
+<span id="cb14-15"><a href="#cb14-15" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>接收确认的等待上限为 15 秒，完成回执为 60 秒。发送失败时尝试通知对端取消，随后在 <code>finally</code> 中清理等待项并释放发送占用。同一方向每次处理一个文件。</p>
+</section>
+<section id="发送队列与背压" class="level3">
+<h3 class="anchored" data-anchor-id="发送队列与背压">2. 发送队列与背压</h3>
+<p><code>bufferedAmount</code> 记录浏览器队列中的待发送字节数。<code>Pipe</code> 将低水位设为 256 KiB；队列超过 512 KiB 时，由 <code>drain()</code> 暂停后续分块：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="fu">drain</span>() {</span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="kw">this</span><span class="op">.</span><span class="at">disposed</span> <span class="op">||</span> <span class="kw">this</span><span class="op">.</span><span class="at">channel</span><span class="op">.</span><span class="at">readyState</span> <span class="op">!==</span> <span class="st">'open'</span>) <span class="cf">return</span> <span class="bu">Promise</span><span class="op">.</span><span class="fu">reject</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'传输期间直连断开。'</span>))<span class="op">;</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="kw">this</span><span class="op">.</span><span class="at">channel</span><span class="op">.</span><span class="at">bufferedAmount</span> <span class="op">&lt;=</span> <span class="dv">512</span> <span class="op">*</span> <span class="dv">1024</span>) <span class="cf">return</span> <span class="bu">Promise</span><span class="op">.</span><span class="fu">resolve</span>()<span class="op">;</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span> <span class="kw">new</span> <span class="bu">Promise</span>((resolve<span class="op">,</span> reject) <span class="kw">=&gt;</span> {</span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> dc <span class="op">=</span> <span class="kw">this</span><span class="op">.</span><span class="at">channel</span><span class="op">;</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> settled <span class="op">=</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> finish <span class="op">=</span> (error) <span class="kw">=&gt;</span> {</span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (settled) <span class="cf">return</span><span class="op">;</span> settled <span class="op">=</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a>      <span class="pp">clearTimeout</span>(timer)<span class="op">;</span></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a>      dc<span class="op">.</span><span class="fu">removeEventListener</span>(<span class="st">'bufferedamountlow'</span><span class="op">,</span> low)<span class="op">;</span></span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a>      dc<span class="op">.</span><span class="fu">removeEventListener</span>(<span class="st">'close'</span><span class="op">,</span> closed)<span class="op">;</span> dc<span class="op">.</span><span class="fu">removeEventListener</span>(<span class="st">'error'</span><span class="op">,</span> closed)<span class="op">;</span></span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (error) <span class="fu">reject</span>(error)<span class="op">;</span> <span class="cf">else</span> <span class="fu">resolve</span>()<span class="op">;</span></span>
+<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a>    }<span class="op">;</span></span>
+<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> low <span class="op">=</span> () <span class="kw">=&gt;</span> <span class="fu">finish</span>()<span class="op">;</span></span>
+<span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> closed <span class="op">=</span> () <span class="kw">=&gt;</span> <span class="fu">finish</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'传输期间直连断开。'</span>))<span class="op">;</span></span>
+<span id="cb15-16"><a href="#cb15-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> timer <span class="op">=</span> <span class="pp">setTimeout</span>(() <span class="kw">=&gt;</span> <span class="fu">finish</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'发送缓冲长时间未排空，请检查网络后重发。'</span>))<span class="op">,</span> <span class="dv">20000</span>)<span class="op">;</span></span>
+<span id="cb15-17"><a href="#cb15-17" aria-hidden="true" tabindex="-1"></a>    dc<span class="op">.</span><span class="fu">addEventListener</span>(<span class="st">'bufferedamountlow'</span><span class="op">,</span> low)<span class="op">;</span> dc<span class="op">.</span><span class="fu">addEventListener</span>(<span class="st">'close'</span><span class="op">,</span> closed)<span class="op">;</span> dc<span class="op">.</span><span class="fu">addEventListener</span>(<span class="st">'error'</span><span class="op">,</span> closed)<span class="op">;</span></span>
+<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (dc<span class="op">.</span><span class="at">bufferedAmount</span> <span class="op">&lt;=</span> dc<span class="op">.</span><span class="at">bufferedAmountLowThreshold</span>) <span class="fu">finish</span>()<span class="op">;</span></span>
+<span id="cb15-19"><a href="#cb15-19" aria-hidden="true" tabindex="-1"></a>  })<span class="op">;</span></span>
+<span id="cb15-20"><a href="#cb15-20" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>高、低水位之间留出一定间隔，可以减少频繁暂停和恢复。队列降到低水位后继续发送，关闭、错误或 20 秒超时则结束等待。<code>finish()</code> 统一移除监听和定时器，<code>settled</code> 保证收尾只执行一次。[1]</p>
+<p>16 KiB 的分块兼顾消息大小与队列管理。RFC 8831 也讨论了大消息占用 SCTP 关联及消息交错的问题。[2]</p>
+</section>
+</section>
+<section id="七接收与完整性校验" class="level2">
+<h2 class="anchored" data-anchor-id="七接收与完整性校验">七、接收与完整性校验</h2>
+<section id="接收二进制块" class="level3">
+<h3 class="anchored" data-anchor-id="接收二进制块">1. 接收二进制块</h3>
+<p>收到 <code>file-start</code> 后，接收端校验声明并询问应用是否允许接收，然后按声明大小分配 <code>Uint8Array</code>。二进制消息进入以下分支：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (value <span class="kw">instanceof</span> <span class="bu">ArrayBuffer</span> <span class="op">||</span> <span class="bu">ArrayBuffer</span><span class="op">.</span><span class="fu">isView</span>(value)) {</span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> incoming <span class="op">=</span> <span class="kw">this</span><span class="op">.</span><span class="at">incoming</span><span class="op">;</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="op">!</span>incoming) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'收到没有对应传输声明的数据块。'</span>)<span class="op">;</span></span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> chunk <span class="op">=</span> value <span class="kw">instanceof</span> <span class="bu">ArrayBuffer</span> <span class="op">?</span> <span class="kw">new</span> <span class="bu">Uint8Array</span>(value) <span class="op">:</span> <span class="kw">new</span> <span class="bu">Uint8Array</span>(value<span class="op">.</span><span class="at">buffer</span><span class="op">,</span> value<span class="op">.</span><span class="at">byteOffset</span><span class="op">,</span> value<span class="op">.</span><span class="at">byteLength</span>)<span class="op">;</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (chunk<span class="op">.</span><span class="at">length</span> <span class="op">&gt;</span> CHUNK_BYTES <span class="op">||</span> incoming<span class="op">.</span><span class="at">offset</span> <span class="op">+</span> chunk<span class="op">.</span><span class="at">length</span> <span class="op">&gt;</span> incoming<span class="op">.</span><span class="at">meta</span><span class="op">.</span><span class="at">size</span>) {</span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>    <span class="pp">clearTimeout</span>(incoming<span class="op">.</span><span class="at">timer</span>)<span class="op">;</span> <span class="kw">this</span><span class="op">.</span><span class="at">incoming</span> <span class="op">=</span> <span class="kw">null</span><span class="op">;</span></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">this</span><span class="op">.</span><span class="fu">control</span>({ <span class="dt">op</span><span class="op">:</span> <span class="st">'file-error'</span><span class="op">,</span> <span class="dt">id</span><span class="op">:</span> incoming<span class="op">.</span><span class="at">meta</span><span class="op">.</span><span class="at">id</span><span class="op">,</span> <span class="dt">message</span><span class="op">:</span> <span class="st">'数据块大小超出声明。'</span> })<span class="op">;</span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'接收大小超出声明，已丢弃本次数据。'</span>)<span class="op">;</span></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>  }</span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>  incoming<span class="op">.</span><span class="at">bytes</span><span class="op">.</span><span class="fu">set</span>(chunk<span class="op">,</span> incoming<span class="op">.</span><span class="at">offset</span>)<span class="op">;</span> incoming<span class="op">.</span><span class="at">offset</span> <span class="op">+=</span> chunk<span class="op">.</span><span class="at">length</span><span class="op">;</span></span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (incoming<span class="op">.</span><span class="at">offset</span> <span class="op">-</span> incoming<span class="op">.</span><span class="at">reported</span> <span class="op">&gt;=</span> <span class="dv">256</span> <span class="op">*</span> <span class="dv">1024</span> <span class="op">||</span> incoming<span class="op">.</span><span class="at">offset</span> <span class="op">===</span> incoming<span class="op">.</span><span class="at">meta</span><span class="op">.</span><span class="at">size</span>) {</span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a>    incoming<span class="op">.</span><span class="at">reported</span> <span class="op">=</span> incoming<span class="op">.</span><span class="at">offset</span><span class="op">;</span> <span class="kw">this</span><span class="op">.</span><span class="fu">armIncoming</span>()<span class="op">;</span></span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">this</span><span class="op">.</span><span class="fu">control</span>({ <span class="dt">op</span><span class="op">:</span> <span class="st">'file-progress'</span><span class="op">,</span> <span class="dt">id</span><span class="op">:</span> incoming<span class="op">.</span><span class="at">meta</span><span class="op">.</span><span class="at">id</span><span class="op">,</span> <span class="dt">received</span><span class="op">:</span> incoming<span class="op">.</span><span class="at">offset</span> })<span class="op">;</span></span>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">this</span><span class="op">.</span><span class="fu">emit</span>({ <span class="dt">direction</span><span class="op">:</span> <span class="st">'receive'</span><span class="op">,</span> <span class="dt">phase</span><span class="op">:</span> <span class="st">'receiving'</span><span class="op">,</span> <span class="dt">done</span><span class="op">:</span> incoming<span class="op">.</span><span class="at">offset</span><span class="op">,</span> <span class="dt">total</span><span class="op">:</span> incoming<span class="op">.</span><span class="at">meta</span><span class="op">.</span><span class="at">size</span> })<span class="op">;</span></span>
+<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a>  }</span>
+<span id="cb16-16"><a href="#cb16-16" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb16-17"><a href="#cb16-17" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>每块数据写入 <code>incoming.offset</code> 对应的位置，并检查单块与累计长度。每收到约 256 KiB 或到达末尾，就向电脑报告实际接收数量，作为进度显示的依据。</p>
+<p>由于每个方向只有一个接收任务，数据块按通道顺序归入当前文件，省去了重复的文件标识。完整 CBT 字节暂存在内存中，背压控制则负责限制浏览器发送队列的积压。</p>
+</section>
+<section id="校验完整文件" class="level3">
+<h3 class="anchored" data-anchor-id="校验完整文件">2. 校验完整文件</h3>
+<p>收到 <code>file-end</code> 后，接收端找到对应任务并停掉接收定时器，再依次校验长度、CRC32 和可选 SHA-256：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (incoming<span class="op">.</span><span class="at">offset</span> <span class="op">!==</span> incoming<span class="op">.</span><span class="at">meta</span><span class="op">.</span><span class="at">size</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'实际接收大小与声明不符。'</span>)<span class="op">;</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> actualCrc <span class="op">=</span> <span class="fu">crc32</span>(incoming<span class="op">.</span><span class="at">bytes</span>)<span class="op">;</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (actualCrc <span class="op">!==</span> incoming<span class="op">.</span><span class="at">meta</span><span class="op">.</span><span class="at">crc32</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'CRC32 校验不一致。'</span>)<span class="op">;</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="kw">let</span> hashStatus <span class="op">=</span> <span class="st">'未提供'</span><span class="op">;</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (incoming<span class="op">.</span><span class="at">meta</span><span class="op">.</span><span class="at">sha256</span>) {</span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> actualHash <span class="op">=</span> <span class="cf">await</span> <span class="fu">sha256</span>(incoming<span class="op">.</span><span class="at">bytes</span>)<span class="op">;</span></span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (actualHash <span class="op">&amp;&amp;</span> actualHash <span class="op">!==</span> incoming<span class="op">.</span><span class="at">meta</span><span class="op">.</span><span class="at">sha256</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'SHA-256 校验不一致。'</span>)<span class="op">;</span></span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>  hashStatus <span class="op">=</span> actualHash <span class="op">?</span> <span class="st">'一致'</span> <span class="op">:</span> <span class="st">'当前环境不可用，已核对 CRC32'</span><span class="op">;</span></span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> receipt <span class="op">=</span> <span class="kw">this</span><span class="op">.</span><span class="at">callbacks</span><span class="op">.</span><span class="at">receive</span> <span class="op">?</span> <span class="cf">await</span> <span class="kw">this</span><span class="op">.</span><span class="at">callbacks</span><span class="op">.</span><span class="fu">receive</span>(incoming<span class="op">.</span><span class="at">bytes</span><span class="op">,</span> incoming<span class="op">.</span><span class="at">meta</span>) <span class="op">:</span> <span class="kw">null</span><span class="op">;</span></span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a><span class="kw">this</span><span class="op">.</span><span class="fu">control</span>({ <span class="dt">op</span><span class="op">:</span> <span class="st">'file-complete'</span><span class="op">,</span> <span class="dt">id</span><span class="op">:</span> message<span class="op">.</span><span class="at">id</span><span class="op">,</span> <span class="dt">size</span><span class="op">:</span> incoming<span class="op">.</span><span class="at">offset</span><span class="op">,</span> <span class="dt">crc32</span><span class="op">:</span> actualCrc<span class="op">,</span> <span class="dt">sha256</span><span class="op">:</span> hashStatus<span class="op">,</span></span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>  <span class="dt">loaded</span><span class="op">:</span> <span class="bu">Boolean</span>(receipt <span class="op">&amp;&amp;</span> receipt<span class="op">.</span><span class="at">loaded</span> <span class="op">===</span> <span class="kw">true</span>) })<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>校验通过后调用应用回调，等待导入结果，再发送 <code>file-complete</code>。错误通过 <code>file-error</code> 返回，接收状态在 <code>finally</code> 中释放。</p>
+<p>SHA-256 通过 Web Crypto 计算：[7]</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="kw">async</span> <span class="kw">function</span> <span class="fu">sha256</span>(bytes) {</span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="op">!</span>globalThis<span class="op">.</span><span class="at">crypto</span> <span class="op">||</span> <span class="op">!</span>globalThis<span class="op">.</span><span class="at">crypto</span><span class="op">.</span><span class="at">subtle</span>) <span class="cf">return</span> <span class="kw">null</span><span class="op">;</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">try</span> {</span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> result <span class="op">=</span> <span class="cf">await</span> globalThis<span class="op">.</span><span class="at">crypto</span><span class="op">.</span><span class="at">subtle</span><span class="op">.</span><span class="fu">digest</span>(<span class="st">'SHA-256'</span><span class="op">,</span> bytes)<span class="op">;</span></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="bu">Array</span><span class="op">.</span><span class="fu">from</span>(<span class="kw">new</span> <span class="bu">Uint8Array</span>(result)<span class="op">,</span> value <span class="kw">=&gt;</span> value<span class="op">.</span><span class="fu">toString</span>(<span class="dv">16</span>)<span class="op">.</span><span class="fu">padStart</span>(<span class="dv">2</span><span class="op">,</span> <span class="st">'0'</span>))<span class="op">.</span><span class="fu">join</span>(<span class="st">''</span>)<span class="op">;</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>  } <span class="cf">catch</span> (_) { <span class="cf">return</span> <span class="kw">null</span><span class="op">;</span> }</span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>API 不可用或计算失败时返回 <code>null</code>，保留长度与 CRC32 检查。文件一致性由上述校验核对，通道传输加密由 WebRTC 的 DTLS 栈负责。[2]</p>
+</section>
+</section>
+<section id="八导入回执与进度反馈" class="level2">
+<h2 class="anchored" data-anchor-id="八导入回执与进度反馈">八、导入回执与进度反馈</h2>
+<section id="从接收字节到载入画布" class="level3">
+<h3 class="anchored" data-anchor-id="从接收字节到载入画布">1. 从接收字节到载入画布</h3>
+<p>CPT 将导入过程接入 <code>CetTransfer.Pipe</code> 的 <code>receive</code> 回调：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>receive<span class="op">:</span> <span class="kw">async</span> (bytes<span class="op">,</span> meta) <span class="kw">=&gt;</span> {</span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (sender) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'电脑端不接收谱面包。'</span>)<span class="op">;</span></span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> file <span class="op">=</span> <span class="kw">new</span> <span class="bu">File</span>([bytes]<span class="op">,</span> meta<span class="op">.</span><span class="at">name</span><span class="op">,</span> { <span class="dt">type</span><span class="op">:</span> <span class="st">'application/zip'</span> })<span class="op">;</span></span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (file<span class="op">.</span><span class="at">size</span> <span class="op">!==</span> meta<span class="op">.</span><span class="at">size</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'实际接收大小与声明不一致，请重发。'</span>)<span class="op">;</span></span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">$</span>(<span class="st">'result'</span>)<span class="op">.</span><span class="at">textContent</span> <span class="op">=</span> <span class="st">'校验通过，正在载入手机画布…'</span><span class="op">;</span></span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a>  state<span class="op">.</span><span class="at">incomingBusy</span> <span class="op">=</span> <span class="kw">true</span><span class="op">;</span> <span class="fu">status</span>(<span class="st">'正在载入谱面…'</span>)<span class="op">;</span> <span class="fu">updateButtons</span>()<span class="op">;</span></span>
+<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a>  <span class="cf">try</span> {</span>
+<span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (<span class="op">!</span><span class="cf">await</span> globalThis<span class="op">.</span><span class="at">ChainPhyT</span><span class="op">.</span><span class="fu">importPackage</span>(file)) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'CPT 未能载入谱面，请查看手机页面错误；退出游玩或校准后可重发。'</span>)<span class="op">;</span></span>
+<span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> { <span class="dt">loaded</span><span class="op">:</span> <span class="kw">true</span> }<span class="op">;</span></span>
+<span id="cb19-10"><a href="#cb19-10" aria-hidden="true" tabindex="-1"></a>  } <span class="cf">finally</span> { state<span class="op">.</span><span class="at">incomingBusy</span> <span class="op">=</span> <span class="kw">false</span><span class="op">;</span> <span class="fu">updateButtons</span>()<span class="op">;</span> }</span>
+<span id="cb19-11"><a href="#cb19-11" aria-hidden="true" tabindex="-1"></a>}<span class="op">,</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>接收到的字节封装为内存中的 <code>File</code>，再交给原有 <code>importPackage()</code> 入口，复用 ZIP 读取、chart 切换和资源管理。返回成功后，回调给出 <code>{ loaded: true }</code>，由传输层写入完成回执。</p>
+<p>解包和导入都涉及异步操作，因此使用 <code>state.messageChain</code> 串行处理通道消息，按协议顺序推进接收状态。消息入口同时处理应用握手、心跳和解除连接：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>dc<span class="op">.</span><span class="at">onmessage</span> <span class="op">=</span> <span class="bu">event</span> <span class="kw">=&gt;</span> {</span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>  state<span class="op">.</span><span class="at">messageChain</span> <span class="op">=</span> state<span class="op">.</span><span class="at">messageChain</span><span class="op">.</span><span class="fu">then</span>(<span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (state<span class="op">.</span><span class="at">pc</span> <span class="op">!==</span> pc) <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> value <span class="op">=</span> <span class="bu">event</span><span class="op">.</span><span class="at">data</span><span class="op">;</span></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (<span class="kw">typeof</span> <span class="bu">Blob</span> <span class="op">!==</span> <span class="st">'undefined'</span> <span class="op">&amp;&amp;</span> value <span class="kw">instanceof</span> <span class="bu">Blob</span>) value <span class="op">=</span> <span class="cf">await</span> value<span class="op">.</span><span class="fu">arrayBuffer</span>()<span class="op">;</span></span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (<span class="kw">typeof</span> value <span class="op">===</span> <span class="st">'string'</span>) {</span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a>      <span class="kw">const</span> data <span class="op">=</span> <span class="bu">JSON</span><span class="op">.</span><span class="fu">parse</span>(value)<span class="op">;</span></span>
+<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (data<span class="op">.</span><span class="at">op</span> <span class="op">===</span> <span class="st">'link-hello'</span>) {</span>
+<span id="cb20-9"><a href="#cb20-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> (data<span class="op">.</span><span class="at">role</span> <span class="op">===</span> config<span class="op">.</span><span class="at">role</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'直连两端角色相同。'</span>)<span class="op">;</span></span>
+<span id="cb20-10"><a href="#cb20-10" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> (data<span class="op">.</span><span class="at">app</span> <span class="op">!==</span> <span class="st">'CET2CPT'</span> <span class="op">||</span> data<span class="op">.</span><span class="at">protocol</span> <span class="op">!==</span> <span class="dv">1</span> <span class="op">||</span> data<span class="op">.</span><span class="at">purpose</span> <span class="op">!==</span> <span class="st">'cbt-import'</span>) {</span>
+<span id="cb20-11"><a href="#cb20-11" aria-hidden="true" tabindex="-1"></a>          <span class="fu">failPeer</span>(<span class="st">'对端尚未支持 CBT 直接载入，请更新 CET／CPT 后刷新页面。'</span>)<span class="op">;</span> <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb20-12"><a href="#cb20-12" aria-hidden="true" tabindex="-1"></a>        }</span>
+<span id="cb20-13"><a href="#cb20-13" aria-hidden="true" tabindex="-1"></a>        pc<span class="op">.</span><span class="at">ctPeerHello</span> <span class="op">=</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb20-14"><a href="#cb20-14" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> (sender) dc<span class="op">.</span><span class="fu">send</span>(<span class="bu">JSON</span><span class="op">.</span><span class="fu">stringify</span>({ <span class="dt">op</span><span class="op">:</span> <span class="st">'link-confirm'</span> }))<span class="op">;</span></span>
+<span id="cb20-15"><a href="#cb20-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb20-16"><a href="#cb20-16" aria-hidden="true" tabindex="-1"></a>      }</span>
+<span id="cb20-17"><a href="#cb20-17" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (data<span class="op">.</span><span class="at">op</span> <span class="op">===</span> <span class="st">'link-confirm'</span> <span class="op">&amp;&amp;</span> <span class="op">!</span>sender <span class="op">&amp;&amp;</span> pc<span class="op">.</span><span class="at">ctPeerHello</span>) { dc<span class="op">.</span><span class="fu">send</span>(<span class="bu">JSON</span><span class="op">.</span><span class="fu">stringify</span>({ <span class="dt">op</span><span class="op">:</span> <span class="st">'link-confirm-ack'</span> }))<span class="op">;</span> <span class="fu">linkReady</span>(pc<span class="op">,</span> dc)<span class="op">;</span> <span class="cf">return</span><span class="op">;</span> }</span>
+<span id="cb20-18"><a href="#cb20-18" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (data<span class="op">.</span><span class="at">op</span> <span class="op">===</span> <span class="st">'link-confirm-ack'</span> <span class="op">&amp;&amp;</span> sender <span class="op">&amp;&amp;</span> pc<span class="op">.</span><span class="at">ctPeerHello</span>) { <span class="fu">linkReady</span>(pc<span class="op">,</span> dc)<span class="op">;</span> <span class="cf">return</span><span class="op">;</span> }</span>
+<span id="cb20-19"><a href="#cb20-19" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (data<span class="op">.</span><span class="at">op</span> <span class="op">===</span> <span class="st">'ping'</span>) { dc<span class="op">.</span><span class="fu">send</span>(<span class="bu">JSON</span><span class="op">.</span><span class="fu">stringify</span>({ <span class="dt">op</span><span class="op">:</span> <span class="st">'pong'</span> }))<span class="op">;</span> <span class="cf">return</span><span class="op">;</span> }</span>
+<span id="cb20-20"><a href="#cb20-20" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (data<span class="op">.</span><span class="at">op</span> <span class="op">===</span> <span class="st">'pong'</span>) { state<span class="op">.</span><span class="at">lastPong</span> <span class="op">=</span> <span class="bu">Date</span><span class="op">.</span><span class="fu">now</span>()<span class="op">;</span> <span class="cf">return</span><span class="op">;</span> }</span>
+<span id="cb20-21"><a href="#cb20-21" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (data<span class="op">.</span><span class="at">op</span> <span class="op">===</span> <span class="st">'bye-ack'</span>) { <span class="cf">if</span> (state<span class="op">.</span><span class="at">byeAckResolve</span>) state<span class="op">.</span><span class="fu">byeAckResolve</span>()<span class="op">;</span> <span class="cf">return</span><span class="op">;</span> }</span>
+<span id="cb20-22"><a href="#cb20-22" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (data<span class="op">.</span><span class="at">op</span> <span class="op">===</span> <span class="st">'bye'</span>) { <span class="cf">await</span> <span class="fu">shutdown</span>(<span class="kw">false</span>)<span class="op">;</span> <span class="cf">return</span><span class="op">;</span> }</span>
+<span id="cb20-23"><a href="#cb20-23" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (<span class="op">!</span>state<span class="op">.</span><span class="at">ready</span> <span class="op">||</span> state<span class="op">.</span><span class="at">stopped</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'设备尚未确认连接，暂不能接收谱面。'</span>)<span class="op">;</span></span>
+<span id="cb20-24"><a href="#cb20-24" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> (data<span class="op">.</span><span class="at">op</span> <span class="op">===</span> <span class="st">'file-start'</span>) state<span class="op">.</span><span class="at">startedAt</span> <span class="op">=</span> <span class="bu">performance</span><span class="op">.</span><span class="fu">now</span>()<span class="op">;</span></span>
+<span id="cb20-25"><a href="#cb20-25" aria-hidden="true" tabindex="-1"></a>      <span class="cf">await</span> pipe<span class="op">.</span><span class="fu">receive</span>(data)<span class="op">;</span></span>
+<span id="cb20-26"><a href="#cb20-26" aria-hidden="true" tabindex="-1"></a>    } <span class="cf">else</span> { <span class="cf">await</span> pipe<span class="op">.</span><span class="fu">receive</span>(value)<span class="op">;</span> }</span>
+<span id="cb20-27"><a href="#cb20-27" aria-hidden="true" tabindex="-1"></a>  })<span class="op">.</span><span class="fu">catch</span>(error <span class="kw">=&gt;</span> { <span class="fu">log</span>(<span class="st">'直连消息处理失败：'</span> <span class="op">+</span> error<span class="op">.</span><span class="at">message</span>)<span class="op">;</span> <span class="fu">$</span>(<span class="st">'result'</span>)<span class="op">.</span><span class="at">textContent</span> <span class="op">=</span> error<span class="op">.</span><span class="at">message</span><span class="op">;</span> })<span class="op">;</span></span>
+<span id="cb20-28"><a href="#cb20-28" aria-hidden="true" tabindex="-1"></a>}<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>link-hello</code> 核对角色、应用名、协议版本和 <code>cbt-import</code> 用途，确认往返完成后进入 <code>state.ready</code>。文本解析为控制对象，二进制数据直接交给 <code>pipe.receive()</code>，均在同一条 Promise 链中处理。</p>
+</section>
+<section id="以载入确认为完成条件" class="level3">
+<h3 class="anchored" data-anchor-id="以载入确认为完成条件">2. 以载入确认为完成条件</h3>
+<p>电脑端根据接收数量计算百分比，并在载入确认前将进度限制为 99%：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (sender <span class="op">&amp;&amp;</span> state<span class="op">.</span><span class="at">sending</span> <span class="op">&amp;&amp;</span> data<span class="op">.</span><span class="at">direction</span> <span class="op">===</span> <span class="st">'send'</span>) {</span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>  state<span class="op">.</span><span class="at">sendPercent</span> <span class="op">=</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">max</span>(state<span class="op">.</span><span class="at">sendPercent</span> <span class="op">||</span> <span class="dv">0</span><span class="op">,</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">min</span>(<span class="dv">99</span><span class="op">,</span> <span class="bu">Math</span><span class="op">.</span><span class="fu">floor</span>(data<span class="op">.</span><span class="at">total</span> <span class="op">?</span> data<span class="op">.</span><span class="at">done</span> <span class="op">/</span> data<span class="op">.</span><span class="at">total</span> <span class="op">*</span> <span class="dv">100</span> <span class="op">:</span> <span class="dv">0</span>)))<span class="op">;</span></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">updateButtons</span>()<span class="op">;</span></span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>sendCurrent()</code> 检查返回的 <code>loaded</code> 状态后再显示 100%：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> result <span class="op">=</span> <span class="cf">await</span> pipe<span class="op">.</span><span class="fu">send</span>(snapshot<span class="op">.</span><span class="at">bytes</span><span class="op">,</span>name)<span class="op">;</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (state<span class="op">.</span><span class="at">stopped</span> <span class="op">||</span> state<span class="op">.</span><span class="at">pipe</span> <span class="op">!==</span> pipe) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'连接已结束，请在手机确认本次载入结果。'</span>)<span class="op">;</span></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (result<span class="op">.</span><span class="at">loaded</span> <span class="op">!==</span> <span class="kw">true</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="st">'手机尚未确认谱面已载入，请更新 CPT 或查看手机错误。'</span>)<span class="op">;</span></span>
+<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a>state<span class="op">.</span><span class="at">sendPercent</span> <span class="op">=</span> <span class="dv">100</span><span class="op">;</span></span>
+<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a><span class="fu">$</span>(<span class="st">'result'</span>)<span class="op">.</span><span class="at">textContent</span> <span class="op">=</span> <span class="st">'手机已载入 '</span> <span class="op">+</span> name <span class="op">+</span> <span class="st">' · '</span> <span class="op">+</span> (result<span class="op">.</span><span class="at">size</span> <span class="op">/</span> <span class="dv">1048576</span>)<span class="op">.</span><span class="fu">toFixed</span>(<span class="dv">2</span>) <span class="op">+</span> <span class="st">' MiB'</span><span class="op">;</span></span>
+<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a><span class="fu">status</span>(<span class="st">'手机已载入当前谱面，可以继续编辑并再次发送。'</span><span class="op">,</span><span class="st">'ok'</span>)<span class="op">;</span> <span class="fu">log</span>(<span class="fu">$</span>(<span class="st">'result'</span>)<span class="op">.</span><span class="at">textContent</span>)<span class="op">;</span> <span class="fu">updateButtons</span>()<span class="op">;</span></span>
+<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a><span class="cf">await</span> <span class="kw">new</span> <span class="bu">Promise</span>(resolve<span class="kw">=&gt;</span><span class="pp">setTimeout</span>(resolve<span class="op">,</span><span class="dv">500</span>))<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>100% 停留 500 毫秒后，按钮在外层 <code>finally</code> 中恢复。「谱面快传」负责连接管理，「发送谱面」负责单次发送，并随当前连接和工程状态启用。</p>
+<p>若接收回执过程中断线，手机可能已经完成载入，电脑端则显示失败；此时重发会再次执行导入。</p>
+</section>
+</section>
+<section id="九局域网地址与-ip-兜底" class="level2">
+<h2 class="anchored" data-anchor-id="九局域网地址与-ip-兜底">九、局域网地址与 IP 兜底</h2>
+<p>测试中曾出现 HTTPS、WebSocket、Offer 和 Answer 均正常，但 ICE 停在 <code>new</code>、看不到候选对的情况。在电脑开热点、手机连接的环境下，追加手机的实际局域网 IPv4 后，成功建立直连并完成 8 MiB 数据校验。</p>
+<p>浏览器可能使用临时 <code>.local</code> 名称隐藏候选中的本地 IP，解析由 ICE 实现处理。[3][4] 为处理这类连接问题，我们保留了手填 IP 的入口：复制符合条件的候选，将地址替换为用户提供的私有 IPv4。</p>
+<p>辅助函数如下：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="kw">function</span> <span class="fu">extraCandidate</span>(candidate<span class="op">,</span> address) {</span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>  address <span class="op">=</span> <span class="fu">privateIPv4</span>(address)<span class="op">;</span></span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="op">!</span>address <span class="op">||</span> <span class="op">!</span>candidate <span class="op">||</span> <span class="kw">typeof</span> candidate<span class="op">.</span><span class="at">candidate</span> <span class="op">!==</span> <span class="st">'string'</span>) <span class="cf">return</span> <span class="kw">null</span><span class="op">;</span></span>
+<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> fields <span class="op">=</span> candidate<span class="op">.</span><span class="at">candidate</span><span class="op">.</span><span class="fu">trim</span>()<span class="op">.</span><span class="fu">split</span>(<span class="ss">/</span><span class="sc">\s+</span><span class="ss">/</span>)<span class="op">;</span></span>
+<span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (fields<span class="op">.</span><span class="at">length</span> <span class="op">&lt;</span> <span class="dv">8</span> <span class="op">||</span> fields[<span class="dv">1</span>] <span class="op">!==</span> <span class="st">'1'</span> <span class="op">||</span> fields[<span class="dv">2</span>]<span class="op">.</span><span class="fu">toLowerCase</span>() <span class="op">!==</span> <span class="st">'udp'</span> <span class="op">||</span></span>
+<span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a>      fields[<span class="dv">6</span>] <span class="op">!==</span> <span class="st">'typ'</span> <span class="op">||</span> fields[<span class="dv">7</span>] <span class="op">!==</span> <span class="st">'host'</span> <span class="op">||</span> <span class="op">!</span><span class="ss">/</span><span class="sc">\.</span><span class="ss">local</span><span class="sc">\.?$</span><span class="ss">/i</span><span class="op">.</span><span class="fu">test</span>(fields[<span class="dv">4</span>]) <span class="op">||</span></span>
+<span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a>      <span class="op">!</span><span class="ss">/</span><span class="sc">^\d+$</span><span class="ss">/</span><span class="op">.</span><span class="fu">test</span>(fields[<span class="dv">5</span>]) <span class="op">||</span> <span class="bu">Number</span>(fields[<span class="dv">5</span>]) <span class="op">&lt;</span> <span class="dv">1</span> <span class="op">||</span> <span class="bu">Number</span>(fields[<span class="dv">5</span>]) <span class="op">&gt;</span> <span class="dv">65535</span>) <span class="cf">return</span> <span class="kw">null</span><span class="op">;</span></span>
+<span id="cb23-8"><a href="#cb23-8" aria-hidden="true" tabindex="-1"></a>  fields[<span class="dv">4</span>] <span class="op">=</span> address<span class="op">;</span></span>
+<span id="cb23-9"><a href="#cb23-9" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span> { <span class="op">...</span>candidate<span class="op">,</span> <span class="dt">candidate</span><span class="op">:</span> fields<span class="op">.</span><span class="fu">join</span>(<span class="st">' '</span>) }<span class="op">;</span></span>
+<span id="cb23-10"><a href="#cb23-10" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>它筛选 component 1、UDP、host、mDNS 名称及合法端口，<code>privateIPv4()</code> 负责校验地址范围。调用方 <code>remoteDescription()</code> 逐行处理 SDP：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> lines <span class="op">=</span> description<span class="op">.</span><span class="at">sdp</span><span class="op">.</span><span class="fu">split</span>(<span class="ss">/</span><span class="sc">\r?\n</span><span class="ss">/</span>)<span class="op">,</span> output <span class="op">=</span> []<span class="op">;</span> <span class="kw">let</span> added <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> (<span class="kw">const</span> line <span class="kw">of</span> lines) {</span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>  output<span class="op">.</span><span class="fu">push</span>(line)<span class="op">;</span></span>
+<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="op">!</span>line<span class="op">.</span><span class="fu">startsWith</span>(<span class="st">'a=candidate:'</span>)) <span class="cf">continue</span><span class="op">;</span></span>
+<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a>  counters<span class="op">.</span><span class="at">candidatesReceived</span><span class="op">++;</span></span>
+<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> extra <span class="op">=</span> CetMdnsDiagnostic<span class="op">.</span><span class="fu">extraCandidate</span>({ <span class="dt">candidate</span><span class="op">:</span> line<span class="op">.</span><span class="fu">slice</span>(<span class="dv">2</span>)<span class="op">,</span> <span class="dt">sdpMid</span><span class="op">:</span> <span class="st">'0'</span><span class="op">,</span> <span class="dt">sdpMLineIndex</span><span class="op">:</span> <span class="dv">0</span> }<span class="op">,</span> state<span class="op">.</span><span class="at">manualPeerIP</span>)<span class="op">;</span></span>
+<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (extra) { output<span class="op">.</span><span class="fu">push</span>(<span class="st">'a='</span> <span class="op">+</span> extra<span class="op">.</span><span class="at">candidate</span>)<span class="op">;</span> added<span class="op">++;</span> }</span>
+<span id="cb24-8"><a href="#cb24-8" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb24-9"><a href="#cb24-9" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (added) <span class="fu">log</span>(<span class="st">'完整连接信息中追加了 '</span> <span class="op">+</span> added <span class="op">+</span> <span class="st">' 条指定局域网 IPv4 候选，保留原自动候选。'</span>)<span class="op">;</span></span>
+<span id="cb24-10"><a href="#cb24-10" aria-hidden="true" tabindex="-1"></a><span class="cf">return</span> { <span class="dt">type</span><span class="op">:</span> description<span class="op">.</span><span class="at">type</span><span class="op">,</span> <span class="dt">sdp</span><span class="op">:</span> output<span class="op">.</span><span class="fu">join</span>(<span class="st">'</span><span class="sc">\r\n</span><span class="st">'</span>) }<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>原始候选先写入 <code>output</code>，随后追加数字地址版本，沿用原有端口及其他字段。CET 填写手机 IP 时，补充的是手机的候选；CPT 填写电脑 IP 时，则作用于电脑的候选。</p>
+<p>在这组 VPN 测试中，关闭 VPN 可以恢复自动连接，保持 VPN 开启、手动填写 IP 也能建立直连。因此界面保留了两种处理方式，并在浏览器中记住手填地址，切换网络后再按需更新。</p>
+<p>当前发送链路不配置公共 STUN/TURN 服务，ICE 仍使用 STUN 协议进行连接检查。[8]</p>
+</section>
+<section id="十测试与连接维护" class="level2">
+<h2 class="anchored" data-anchor-id="十测试与连接维护">十、测试与连接维护</h2>
+<section id="传输测试" class="level3">
+<h3 class="anchored" data-anchor-id="传输测试">1. 传输测试</h3>
+<p><code>transport.spec.cjs</code> 使用模拟通道执行真实的 <code>Pipe</code>，其中一组断言为：</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode javascript code-with-copy"><code class="sourceCode javascript"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> bytes <span class="op">=</span> Transfer<span class="op">.</span><span class="fu">makeTestBytes</span>(<span class="dv">8</span> <span class="op">*</span> <span class="dv">1024</span> <span class="op">*</span> <span class="dv">1024</span>)<span class="op">;</span></span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> result <span class="op">=</span> <span class="cf">await</span> p<span class="op">.</span><span class="at">a</span><span class="op">.</span><span class="at">pipe</span><span class="op">.</span><span class="fu">send</span>(bytes<span class="op">,</span> <span class="st">'8MiB.bin'</span>)<span class="op">;</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>assert<span class="op">.</span><span class="fu">equal</span>(result<span class="op">.</span><span class="at">size</span><span class="op">,</span> bytes<span class="op">.</span><span class="at">length</span>)<span class="op">;</span> assert<span class="op">.</span><span class="fu">equal</span>(result<span class="op">.</span><span class="at">crc32</span><span class="op">,</span> Transfer<span class="op">.</span><span class="fu">crc32</span>(bytes))<span class="op">;</span></span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>assert<span class="op">.</span><span class="fu">equal</span>(p<span class="op">.</span><span class="fu">received</span>()<span class="op">,</span> bytes<span class="op">.</span><span class="at">length</span>)<span class="op">;</span> assert<span class="op">.</span><span class="fu">equal</span>(p<span class="op">.</span><span class="at">a</span><span class="op">.</span><span class="at">maxChunk</span><span class="op">,</span> <span class="dv">16384</span>)<span class="op">;</span> count<span class="op">++;</span></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> again <span class="op">=</span> <span class="cf">await</span> p<span class="op">.</span><span class="at">a</span><span class="op">.</span><span class="at">pipe</span><span class="op">.</span><span class="fu">send</span>(Transfer<span class="op">.</span><span class="fu">makeTestBytes</span>(<span class="dv">65536</span>)<span class="op">,</span> <span class="st">'small.bin'</span>)<span class="op">;</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>assert<span class="op">.</span><span class="fu">equal</span>(again<span class="op">.</span><span class="at">size</span><span class="op">,</span> <span class="dv">65536</span>)<span class="op">;</span> assert<span class="op">.</span><span class="fu">equal</span>(p<span class="op">.</span><span class="fu">received</span>()<span class="op">,</span> <span class="dv">65536</span>)<span class="op">;</span> count<span class="op">++;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>这组断言检查 8 MiB 数据的大小、CRC32、接收长度、最大块大小，以及同一连接的第二次发送。其余用例覆盖长度不符、CRC 错误、块过大和中断后拒绝，传输层共 9 项检查通过。</p>
+<p>开发包中另有针对当时配套版本的集成测试，调用实际 CBT 打包器和 CPT 读取器，检查多张 chart 的 BPM、音频字节保留及无效 ZIP 拒收，网络与画布激活部分使用模拟实现。</p>
+<p>真机测试采用电脑连接校园网并开热点、手机连接热点的环境，完成了多次传输与校验，也观察到了自动连接失败后手填 IP 连通的情况。</p>
+</section>
+<section id="配对记忆与重连" class="level3">
+<h3 class="anchored" data-anchor-id="配对记忆与重连">2. 配对记忆与重连</h3>
+<p>服务端房间有效期为 7 天，两端分别记住凭据和 IP。直连建立后，电脑约每 20 秒通过 DataChannel 发送 <code>ping</code>，手机回复 <code>pong</code>，用于检查连接活性。</p>
+<p>手机锁屏或切后台导致连接中断时，先在电脑开启新一轮，再在手机重新连接，有效期内可复用原有配对。中断的文件丢弃不完整数据，恢复后重新发送整个包。</p>
+</section>
+<section id="扫码兼容" class="level3">
+<h3 class="anchored" data-anchor-id="扫码兼容">3. 扫码兼容</h3>
+<p>测试中，Safari、Via 与夸克的网页相机调用行为存在差异。CPT 使用 <code>getUserMedia()</code> 实时扫码，[6] 调用失败后通过同一按钮尝试拍照或选图；需要新的用户激活时，提示再次点击。</p>
+<p>照片在本地读取并绘制到 Canvas，内置解码器尝试多个受限尺寸及中心区域，扫码结束或取消时停止媒体轨道。</p>
+</section>
+<section id="配对凭据管理" class="level3">
+<h3 class="anchored" data-anchor-id="配对凭据管理">4. 配对凭据管理</h3>
+<p>发送端与接收端分别持有安全随机数生成的凭据。服务端保存哈希，并核对角色、客户端绑定、轮次与有效期；数据库关闭客户端直接读写权限，统一由云函数处理请求。</p>
+</section>
+</section>
+<section id="参考资料" class="level2">
+<h2 class="anchored" data-anchor-id="参考资料">参考资料</h2>
+<ol type="1">
+<li><a href="https://www.w3.org/TR/webrtc/">W3C：WebRTC — Real-Time Communication in Browsers</a></li>
+<li><a href="https://www.rfc-editor.org/rfc/rfc8831.html">RFC 8831：WebRTC Data Channels</a></li>
+<li><a href="https://rtcweb-wg.github.io/mdns-ice-candidates/draft-ietf-mmusic-mdns-ice-candidates.html">IETF 工作草案：Using Multicast DNS to protect privacy when exposing ICE candidates</a></li>
+<li><a href="https://www.rfc-editor.org/rfc/rfc8828.html">RFC 8828：WebRTC IP Address Handling Requirements</a></li>
+<li><a href="https://doc.dcloud.net.cn/uniCloud/websocket.html">uniCloud：WebSocket</a></li>
+<li><a href="https://www.w3.org/TR/mediacapture-streams/">W3C：Media Capture and Streams</a></li>
+<li><a href="https://www.w3.org/TR/2017/REC-WebCryptoAPI-20170126/">W3C：Web Cryptography API</a></li>
+<li><a href="https://www.rfc-editor.org/rfc/rfc8445.html">RFC 8445：Interactive Connectivity Establishment（ICE）</a></li>
+</ol>
+
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/your-website-url\.example\.com");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+</div> <!-- /content -->
+
+
+
+
+</body></html>

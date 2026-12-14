@@ -1,0 +1,639 @@
+---
+title: "音游谱面制作的跨设备网页应用传输系统设计与实现"
+date: 2026-12-14
+categories: [WebRTC, JavaScript, ChainEdiT]
+description: "二维码配对、WebRTC 设备直连、CBT 分块传输与载入确认的实现记录。"
+toc: true
+---
+
+对于音游谱面制作而言，手感是评价谱面的一个非常重要的标准。制作时，我们需要反复打磨 Note 的排列，寻求更协调、更流畅的手感。光凭观看 Autoplay 谱面预览，往往难以获得确切的反馈，因此需要频繁将谱面导入游玩端进行实机测试。
+
+传统的文件传输流程往往比较繁琐：先导出到电脑，再经由 QQ、微信等软件传输到手机，最后从游玩端的入口导入；有时还要将谱面打包进新的安装包，重新安装后才能游玩。为简化从制谱到实机测试的流程，我们希望通过「谱面快传」将这一步缩短为：扫码配对，点击发送，游玩端直接载入。谱面文件通过设备直连传入正在运行的游玩端，省去中间的文件保存和手动导入步骤。
+
+本文以我基于 ChainBeeT 开发的 ChainEdiT、ChainPhyT 和 Budget10 配对云函数为例，介绍这套传输系统的设计与实现。ChainEdiT（下文简称 CET）是运行在电脑本地 HTML 文件中的音游谱面编辑器，ChainPhyT（CPT）部署在 GitHub Pages 上，主要通过手机和平板浏览器运行。
+
+下文的代码节选来自两端页面及配对云函数，其中传输模块位于 `src/transport.js`，服务端代码位于 `src/budget-cloud.js`。
+
+## 一、架构：云端交换连接信息，设备之间发送 CBT
+
+CBT 是包含谱面、音频等资源的 ZIP 包。两端已有打包和导入能力，快传功能主要负责连接这两个过程。
+
+WebRTC 的 `RTCDataChannel` 可以承载应用二进制数据，连接所需的 Offer、Answer 等会话描述由应用自行交换。[1][2] 本项目使用 HTTPS 和短时 WebSocket 交换这些信令，随后通过 DataChannel 传输谱面。
+
+```{mermaid}
+flowchart TB
+    S["配对服务：房间、凭据、SDP"]
+    C["CET：电脑本地 HTML"]
+    P["CPT：移动端 HTTPS"]
+    C <-->|"HTTPS 与短时 WSS"| S
+    P <-->|"HTTPS：读取邀请、提交回复"| S
+    C <-->|"DataChannel：CBT、进度、确认、心跳"| P
+```
+
+配对服务部署在 uniCloud 支付宝云上，保存房间、会话描述和绑定状态。电脑提交 Offer 后保持一条短时 WebSocket，手机通过 HTTP 读取邀请、提交 Answer，再由云端推送电脑。建立直连后，CBT、进度和载入确认都在设备之间传递。这套流程主要面向同一局域网或热点下的制谱与测试。
+
+## 二、生成待发送的工程快照
+
+### 1. 提交当前编辑状态
+
+每次发送时，CET 都会将内存中的当前工程重新打包。打包前还需要提交输入框中的修改，并同步当前 chart 的编辑状态：
+
+```javascript
+async function exportTransferPackage() {
+    if (!documentState || !packageState || loadingPackage || savingProject)
+        throw new Error("请先打开谱面，并等待当前文件操作完成。");
+    if (!flushDrafts()) throw new Error("请先修正尚未提交的谱面输入。");
+    stashActiveChart();
+    savingProject = true; syncFileStatus();
+    try {
+        const bytes = await (0, preview_project_js_1.writeCbt)(packageState);
+        return { bytes, name: (0, preview_project_js_1.projectFileName)(projectName || "untitled.cbt") };
+    } finally { savingProject = false; syncFileStatus(); }
+}
+globalThis.ChainEdiTTransfer = Object.freeze({
+    exportPackage: exportTransferPackage,
+    canExport: () => !!documentState && !!packageState && !loadingPackage && !savingProject
+});
+```
+
+`flushDrafts()` 提交待处理输入，`stashActiveChart()` 将当前 chart 写回工程，随后由 `writeCbt(packageState)` 序列化完整包。`preview_project_js_1` 是单文件构建后的模块引用名。
+
+`savingProject` 用于协调打包与其他文件操作，完成后在 `finally` 中释放。接口返回字节和文件名，保留原有的磁盘保存状态。
+
+### 2. 对接导入接口
+
+传输层处理 `Uint8Array`、文件名和大小，接收端通过 `ChainPhyT.importPackage(file)` 完成解包和载入。两端沿用各自的工程读写逻辑，网络模块只负责将这份工程快照完整交付。
+
+## 三、配对与信令交换
+
+```{mermaid}
+sequenceDiagram
+    participant C as CET
+    participant S as 配对服务
+    participant P as CPT
+    C->>C: 创建 Offer，收集本地候选
+    C->>S: HTTPS 提交完整 Offer
+    S-->>C: 返回房间、凭据与 WSS 地址
+    C->>S: 建立短时 WebSocket
+    Note over C,P: 手机扫描配对二维码
+    P->>S: HTTPS 读取本轮邀请
+    S-->>P: 返回完整 Offer
+    P->>P: 应用 Offer，生成并收集 Answer
+    P->>S: HTTPS 提交完整 Answer
+    S-->>C: 经 WebSocket 推送 Answer
+    C->>C: 应用 Answer
+    C->>P: ICE 检查、底层连接与应用握手
+    P-->>C: 双向确认
+    C->>S: 关闭配对 WebSocket
+    C->>P: 通过 DataChannel 发送 CBT
+    P-->>C: 返回校验与载入结果
+```
+
+### 1. 电脑端创建 Offer
+
+`senderRound()` 完成地址校验后，将 `state.iceUrls` 设为空数组；`newPeer()` 使用 `new RTCPeerConnection({ iceServers: [] })` 创建连接。随后生成 Offer 并提交到云端：
+
+```javascript
+state.attempt = CetTransfer.newId(); state.session = state.attempt;
+const epoch = state.epoch, pc = newPeer();
+attachChannel(pc.createDataChannel('cet2cpt-cbt-v1', { ordered: true }), pc);
+status('正在本机收集完整连接信息…');
+await pc.setLocalDescription(await pc.createOffer());
+const offer = await gathered(pc);
+if (state.pc !== pc || state.epoch !== epoch) return;
+const started = performance.now();
+const opened = await post(fresh ? { action: 'create', installToken: config.installToken, client: state.client, attempt: state.attempt, offer, iceUrls: state.iceUrls } :
+  { action: 'offer', ...identity(), offer, iceUrls: state.iceUrls });
+if (state.pc !== pc || state.epoch !== epoch) return;
+if (fresh) { state.room = opened.room; state.key = opened.senderKey; state.receiverKey = opened.receiverKey; }
+if (!/^[a-f0-9]{32}$/.test(state.room) || !/^[a-f0-9]{48}$/.test(state.key)) throw new Error('云端返回的配对凭据无效。');
+state.expiresAt = opened.expiresAt; setWindow(opened, started); rememberPair(); showPairCode();
+```
+
+这里用三个标识区分配对和连接状态：`room` 对应可复用的配对房间，`attempt` 标识本轮连接，`epoch` 记录页面内的操作轮次。用户重新连接或解除配对后，旧任务通过 `pc` 和 `epoch` 检查退出，避免异步返回的结果写入新状态。
+
+`fresh` 决定调用 `create` 还是 `offer`：前者建立新房间，后者在原有房间中开启新一轮。创建邀请时同时取得 WSS 地址，减少一次单独获取地址的请求。
+
+### 2. 收集 ICE 候选
+
+为控制信令消息数量，我们选择等待候选进入本地 SDP，再集中提交。`gathered()` 负责这一阶段的等待：
+
+```javascript
+async function gathered(pc) {
+  if (state.pc !== pc || state.stopped) throw Object.assign(new Error('连接准备已取消。'), { name: 'AbortError' });
+  if (pc.iceGatheringState !== 'complete') await new Promise((resolve, reject) => {
+    let timer;
+    const clean = () => { clearTimeout(timer); pc.removeEventListener('icegatheringstatechange', check); if (state.gatherCancel === cancel) state.gatherCancel = null; };
+    const cancel = () => { clean(); reject(Object.assign(new Error('地址收集已取消。'), { name: 'AbortError' })); };
+    const check = () => { if (pc.iceGatheringState === 'complete') { clean(); resolve(); } };
+    state.gatherCancel = cancel;
+    pc.addEventListener('icegatheringstatechange', check);
+    timer = setTimeout(() => {
+      clean();
+      if (pc.localDescription && /^a=candidate:/m.test(pc.localDescription.sdp || '')) {
+        log('地址收集等待已达 8 秒，以当前已收集候选一次提交；后续候选不会追加云端调用。'); resolve();
+      } else reject(new Error('地址收集超过 8 秒，尚无可用候选。请检查当前网络与 VPN 设置后重试。'));
+    }, 8000);
+    check();
+  });
+  if (state.pc !== pc || state.stopped || state.paused) throw Object.assign(new Error('连接准备已取消。'), { name: 'AbortError' });
+  const result = pc.localDescription;
+  if (!result || typeof result.sdp !== 'string' || result.sdp.length > 24000) throw new Error('本机未生成有效的完整连接信息。');
+  return { type: result.type, sdp: result.sdp };
+}
+```
+
+收集状态达到 `complete` 时，函数结束等待。若 8 秒后仍未完成，则使用当前已有的候选继续；尚无候选时抛出错误。`clean()` 统一移除监听和定时器，`gatherCancel` 则用于主动取消等待。
+
+集中提交使云端请求数量与候选数量脱钩，代价是需要等待本地收集，并可能舍弃超时后出现的候选。对于以局域网为主的使用场景，我们选择用这部分等待换取较稳定的调用预算。
+
+### 3. 生成配对二维码
+
+`showPairCode()` 将配对信息写入 CPT 链接，再生成二维码：
+
+```javascript
+const mobile = new URL($('receiverURL').value.trim());
+if (mobile.protocol !== 'https:' || mobile.username || mobile.password) throw new Error('请填写新版 CPT 的完整 HTTPS 网址。');
+mobile.hash = new URLSearchParams({ ct: '2', room: state.room, key: state.receiverKey, endpoint: state.endpoint }).toString();
+$('pairLink').value = mobile.href;
+const qr = qrcode(0, 'M'); qr.addData(mobile.href); qr.make();
+$('qr').innerHTML = qr.createSvgTag({ cellSize: 5, margin: 20, scalable: true });
+```
+
+链接 fragment 包含协议标识、房间、接收端凭据和服务地址。发送端与接收端各持一份凭据，手机使用二维码中的接收端凭据加入房间。
+
+CPT 支持系统扫码器打开链接，也支持在已打开的页面内扫码配对。
+
+### 4. 手机读取 Offer 并提交 Answer
+
+CPT 的 `receiverRound()` 先读取电脑的邀请，设置远端描述，再生成并提交 Answer：
+
+```javascript
+const started = performance.now(), opened = await post({ action: 'read', ...identity() });
+if (state.stopped || state.epoch !== epoch) return;
+state.iceUrls = validIceUrls(opened.iceUrls || []); state.expiresAt = opened.expiresAt; setWindow(opened, started); rememberPair();
+const pc = newPeer();
+if (!opened.offer || opened.offer.type !== 'offer') throw new Error('电脑邀请类型无效。');
+await pc.setRemoteDescription(remoteDescription(opened.offer)); counters.offerReceived++;
+status('正在本机准备完整回复…');
+await pc.setLocalDescription(await pc.createAnswer());
+const answer = await gathered(pc);
+if (state.pc !== pc || state.epoch !== epoch || !activeWindow()) return;
+try { await post({ action: 'answer', ...identity(), answer }); }
+catch (error) { if (!state.ready || state.pc !== pc) throw error; log('HTTP 回执未完成，但设备直连已双向确认，不重复提交回复。'); }
+if (state.pc !== pc || state.epoch !== epoch) return;
+```
+
+手机同样等待本地候选收集后一次提交回复。`iceUrls` 按协议字段校验，窗口剩余时间与配对信息随响应一起保存。
+
+`catch` 处理了 HTTP 回执异常、设备直连却已完成双向确认的情况：此时沿用已经建立的连接，省去重复提交 Answer 的请求。其他错误继续交给外层处理。
+
+## 四、处理信令时序与重复消息
+
+### 1. 补发提前到达的 Answer
+
+手机处理邀请与电脑建立 WSS 可以同时进行，因此 Answer 可能早于电脑的 WebSocket 登记。云函数先保存回复，再读取房间中的连接信息尝试投递：
+
+```javascript
+if(input.action==='answer') {
+  let room=await auth(input,'receiver');active(room,input.attempt);
+  if(!room.receiverClient)fail('BAD_ROLE',403);
+  const answer=description(input.answer,'answer');
+  if(room.answer&&room.answer!==answer)fail('ANSWER_ALREADY_SENT',409);
+  if(!room.answer) {
+    const updated=await rooms().where({_id:room._id,attempt:room.attempt,answer:'',closedFlag:'open',signalEnded:'no'}).update({answer});
+    if(!updated.updated)fail('STALE_ATTEMPT',409);
+  }
+  // Re-read after writing: either this request or the connection handler
+  // must observe both fields, including answer-before-socket races.
+  room=await read(room._id);active(room,input.attempt);
+  const delivered=await send(room.senderConn,{type:'answer',attempt:room.attempt,answer:JSON.parse(room.answer)});
+  return response(200,{ok:true,delivered,...timing(room)});
+}
+```
+
+`onWebsocketConnection` 完成登记后，也会重新读取房间，补发已经保存的 Answer：
+
+```javascript
+const current=await read(room._id);active(current,input.attempt);
+await send(event.connectionId,{type:'hello',...timing(current)});
+if(current.answer)await send(event.connectionId,{type:'answer',attempt:current.attempt,answer:JSON.parse(current.answer)});
+```
+
+这两个入口共同覆盖了先回复、后连接，以及先连接、后回复的时序。更新时校验当前轮次，客户端再处理可能出现的重复投递。
+
+### 2. 隔离旧轮次与重复回复
+
+电脑通过 `receiveAnswer()` 筛选并应用回复：
+
+```javascript
+async function receiveAnswer(message, pc) {
+  if (state.pc !== pc || state.ready || !activeWindow() || message.attempt !== state.attempt || pc.ctAnswerApplied) return;
+  if (message.answer && message.answer.type !== 'answer') throw new Error('收到的手机回复类型无效。');
+  pc.ctAnswerApplied = true;
+  await pc.setRemoteDescription(remoteDescription(message.answer));
+  if (state.pc !== pc) return;
+  counters.answerReceived++; counters.candidatesApplied = counters.candidatesReceived;
+  log('已收到手机完整回复，正在建立设备直连。');
+}
+```
+
+`attempt` 用于筛掉旧轮次消息，`ctAnswerApplied` 保证本轮 Answer 只应用一次。由于 `setRemoteDescription()` 是异步操作，完成后还会核对连接对象，再更新统计和日志。
+
+## 五、控制配对阶段的调用次数
+
+早期测试中，云函数调用次数增长较快。uniCloud 的 WebSocket 网关会将连接、消息、断开等事件交给云函数处理，[5] 因此保活频率和重连策略也需要纳入预算。
+
+最终客户端采用 40 秒窗口、10 秒保活、每轮最多 3 条保活。窗口设置如下：
+
+```javascript
+function setWindow(data, requestStarted) {
+  if (!Number.isFinite(data.remainingMs) || data.remainingMs <= 0 || !/^[a-f0-9]{32}$/.test(data.attempt || '')) throw new Error('本轮等待已结束，请在电脑重新连接后再让手机重试。');
+  const remaining = Math.min(PAIR_WINDOW_MS, data.remainingMs) - Math.max(0, performance.now() - requestStarted);
+  if (remaining <= 0) throw new Error('配对响应已超过本轮等待期限，请手动重试。');
+  state.attempt = data.attempt; state.session = data.attempt; state.paused = false;
+  state.windowEnd = performance.now() + remaining;
+  clearTimeout(state.windowTimer);
+  state.windowTimer = setTimeout(() => {
+    if (!state.ready && !state.stopped && !state.paused) pauseRound('本轮等待已达到 40 秒，已暂停云端连接。请在电脑开启新一轮，再在手机点击重新连接。');
+  }, remaining);
+}
+```
+
+客户端根据服务端返回的 `remainingMs` 扣除请求耗时，再用 `performance.now()` 维护本地截止时间，避免依赖设备之间的时钟同步。
+
+窗口到期后，统一执行清理：
+
+```javascript
+function pauseRound(message) {
+  state.paused = true; state.windowEnd = 0; state.epoch++;
+  dropSignal(); dropPeer(); abortPosts();
+  status(message, 'bad'); log(message); updateButtons();
+}
+```
+
+信令连接、PeerConnection 和未完成的 HTTP 请求在此结束，`epoch++` 同时使旧任务失效。
+
+WSS 收到本轮 `hello` 后，启动保活定时器：
+
+```javascript
+state.signalHeartbeatTimer = setInterval(() => {
+  if (state.ws !== socket || state.ready || state.stopped || state.paused) return;
+  if (!activeWindow()) { pauseRound('本轮 40 秒等待已结束，请手动重新连接。'); return; }
+  if (document.hidden || state.roundBeats >= HEARTBEAT_LIMIT) return;
+  state.roundBeats++;
+  try { socket.send(JSON.stringify({ ...identity(), type: 'keepalive', seq: state.roundBeats })); state.beats++; updateButtons(); }
+  catch (_) { failPeer('云端配对连接已断开。'); }
+}, HEARTBEAT_MS);
+```
+
+服务端校验绑定连接和保活序号：
+
+```javascript
+if(room.senderConn!==event.connectionId)fail('STALE_CONNECTION',409);
+if(input.type!=='keepalive'||!Number.isInteger(input.seq)||input.seq<1||input.seq>3)fail('HEARTBEAT_LIMIT',429);
+```
+
+按正常流程计算，电脑提交、WSS 建立、手机读取、手机提交、WSS 断开，共 5 次处理事件；加上最多 3 条保活，再预留异常余量，形成单轮约 10 次的设计预算。手动重连按新一轮计算。
+
+直连完成双向确认后，`linkReady()` 调用 `dropSignal()` 结束云端等待，后续收发与心跳均使用 DataChannel。
+
+## 六、分块传输与背压控制
+
+DataChannel 使用有序、可靠传输，文件协议在此基础上定义接收确认、分块、进度和导入回执。[2]
+
+| 消息 | 职责 |
+| --- | --- |
+| `file-start` / `file-accept` | 声明文件，并确认本次可以接收 |
+| 二进制消息 | 顺序发送 CBT 块 |
+| `file-progress` | 回报实际接收字节数 |
+| `file-end` / `file-complete` | 触发校验和导入，返回结果 |
+| `file-error` / `file-cancel` | 失败与取消 |
+
+### 1. 发送流程
+
+传输模块的单包上限为 256 MiB，块大小为 16 KiB。`Pipe.send()` 管理一次发送的完整过程：
+
+```javascript
+async send(bytes, name) {
+  if (this.outgoing) throw new Error('上一份数据仍在传输。');
+  if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > MAX_BYTES) throw new Error('谱面包为空或超过 256 MiB。');
+  const id = newId();
+  this.outgoing = { id, size: bytes.length };
+  try {
+    this.emit({ direction: 'send', phase: 'checking', done: 0, total: bytes.length });
+    const meta = { op: 'file-start', id, name, size: bytes.length, crc32: crc32(bytes), sha256: await sha256(bytes) };
+    const accepted = this.expect('file-accept', id, 15000);
+    this.control(meta); await accepted;
+    for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+      if (this.outgoing.error) throw new Error(this.outgoing.error);
+      await this.drain();
+      this.channel.send(bytes.subarray(offset, Math.min(offset + CHUNK_BYTES, bytes.length)));
+    }
+    if (this.outgoing.error) throw new Error(this.outgoing.error);
+    const completed = this.expect('file-complete', id, 60000);
+    this.control({ op: 'file-end', id });
+    const result = await completed;
+    if (result.size !== bytes.length || result.crc32 !== meta.crc32) throw new Error('接收完成回执不匹配。');
+    this.emit({ direction: 'send', phase: 'complete', done: bytes.length, total: bytes.length });
+    return result;
+  } catch (error) {
+    try { this.control({ op: 'file-cancel', id }); } catch (_) {}
+    throw error;
+  } finally { this.failWaiters(id, '本次传输已结束。'); this.outgoing = null; }
+}
+```
+
+发送端先生成传输 ID 和元数据，收到 `file-accept` 后开始分块发送，最后以 `file-end` 触发接收端校验，等待 `file-complete` 返回结果。
+
+`expect()` 在控制消息发出前登记等待项，以消息类型和传输 ID 为索引；`settle()` 收到对应响应后结束等待：
+
+```javascript
+expect(op, id, milliseconds) {
+  const key = op + ':' + id;
+  const promise = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { this.waiters.delete(key); reject(new Error('等待手机响应超时，请重新连接后重发。')); }, milliseconds);
+    this.waiters.set(key, { resolve, reject, timer });
+  });
+  // 同步 send() 抛错时也会在 dispose/cancel 中清理；提前标记处理，避免未处理拒绝。
+  promise.catch(function () {});
+  return promise;
+}
+settle(op, id, value) {
+  const key = op + ':' + id, waiting = this.waiters.get(key);
+  if (!waiting) return;
+  clearTimeout(waiting.timer); this.waiters.delete(key); waiting.resolve(value);
+}
+```
+
+接收确认的等待上限为 15 秒，完成回执为 60 秒。发送失败时尝试通知对端取消，随后在 `finally` 中清理等待项并释放发送占用。同一方向每次处理一个文件。
+
+### 2. 发送队列与背压
+
+`bufferedAmount` 记录浏览器队列中的待发送字节数。`Pipe` 将低水位设为 256 KiB；队列超过 512 KiB 时，由 `drain()` 暂停后续分块：
+
+```javascript
+drain() {
+  if (this.disposed || this.channel.readyState !== 'open') return Promise.reject(new Error('传输期间直连断开。'));
+  if (this.channel.bufferedAmount <= 512 * 1024) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const dc = this.channel;
+    let settled = false;
+    const finish = (error) => {
+      if (settled) return; settled = true;
+      clearTimeout(timer);
+      dc.removeEventListener('bufferedamountlow', low);
+      dc.removeEventListener('close', closed); dc.removeEventListener('error', closed);
+      if (error) reject(error); else resolve();
+    };
+    const low = () => finish();
+    const closed = () => finish(new Error('传输期间直连断开。'));
+    const timer = setTimeout(() => finish(new Error('发送缓冲长时间未排空，请检查网络后重发。')), 20000);
+    dc.addEventListener('bufferedamountlow', low); dc.addEventListener('close', closed); dc.addEventListener('error', closed);
+    if (dc.bufferedAmount <= dc.bufferedAmountLowThreshold) finish();
+  });
+}
+```
+
+高、低水位之间留出一定间隔，可以减少频繁暂停和恢复。队列降到低水位后继续发送，关闭、错误或 20 秒超时则结束等待。`finish()` 统一移除监听和定时器，`settled` 保证收尾只执行一次。[1]
+
+16 KiB 的分块兼顾消息大小与队列管理。RFC 8831 也讨论了大消息占用 SCTP 关联及消息交错的问题。[2]
+
+## 七、接收与完整性校验
+
+### 1. 接收二进制块
+
+收到 `file-start` 后，接收端校验声明并询问应用是否允许接收，然后按声明大小分配 `Uint8Array`。二进制消息进入以下分支：
+
+```javascript
+if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+  const incoming = this.incoming;
+  if (!incoming) throw new Error('收到没有对应传输声明的数据块。');
+  const chunk = value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (chunk.length > CHUNK_BYTES || incoming.offset + chunk.length > incoming.meta.size) {
+    clearTimeout(incoming.timer); this.incoming = null;
+    this.control({ op: 'file-error', id: incoming.meta.id, message: '数据块大小超出声明。' });
+    throw new Error('接收大小超出声明，已丢弃本次数据。');
+  }
+  incoming.bytes.set(chunk, incoming.offset); incoming.offset += chunk.length;
+  if (incoming.offset - incoming.reported >= 256 * 1024 || incoming.offset === incoming.meta.size) {
+    incoming.reported = incoming.offset; this.armIncoming();
+    this.control({ op: 'file-progress', id: incoming.meta.id, received: incoming.offset });
+    this.emit({ direction: 'receive', phase: 'receiving', done: incoming.offset, total: incoming.meta.size });
+  }
+  return;
+}
+```
+
+每块数据写入 `incoming.offset` 对应的位置，并检查单块与累计长度。每收到约 256 KiB 或到达末尾，就向电脑报告实际接收数量，作为进度显示的依据。
+
+由于每个方向只有一个接收任务，数据块按通道顺序归入当前文件，省去了重复的文件标识。完整 CBT 字节暂存在内存中，背压控制则负责限制浏览器发送队列的积压。
+
+### 2. 校验完整文件
+
+收到 `file-end` 后，接收端找到对应任务并停掉接收定时器，再依次校验长度、CRC32 和可选 SHA-256：
+
+```javascript
+if (incoming.offset !== incoming.meta.size) throw new Error('实际接收大小与声明不符。');
+const actualCrc = crc32(incoming.bytes);
+if (actualCrc !== incoming.meta.crc32) throw new Error('CRC32 校验不一致。');
+let hashStatus = '未提供';
+if (incoming.meta.sha256) {
+  const actualHash = await sha256(incoming.bytes);
+  if (actualHash && actualHash !== incoming.meta.sha256) throw new Error('SHA-256 校验不一致。');
+  hashStatus = actualHash ? '一致' : '当前环境不可用，已核对 CRC32';
+}
+const receipt = this.callbacks.receive ? await this.callbacks.receive(incoming.bytes, incoming.meta) : null;
+this.control({ op: 'file-complete', id: message.id, size: incoming.offset, crc32: actualCrc, sha256: hashStatus,
+  loaded: Boolean(receipt && receipt.loaded === true) });
+```
+
+校验通过后调用应用回调，等待导入结果，再发送 `file-complete`。错误通过 `file-error` 返回，接收状态在 `finally` 中释放。
+
+SHA-256 通过 Web Crypto 计算：[7]
+
+```javascript
+async function sha256(bytes) {
+  if (!globalThis.crypto || !globalThis.crypto.subtle) return null;
+  try {
+    const result = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(result), value => value.toString(16).padStart(2, '0')).join('');
+  } catch (_) { return null; }
+}
+```
+
+API 不可用或计算失败时返回 `null`，保留长度与 CRC32 检查。文件一致性由上述校验核对，通道传输加密由 WebRTC 的 DTLS 栈负责。[2]
+
+## 八、导入回执与进度反馈
+
+### 1. 从接收字节到载入画布
+
+CPT 将导入过程接入 `CetTransfer.Pipe` 的 `receive` 回调：
+
+```javascript
+receive: async (bytes, meta) => {
+  if (sender) throw new Error('电脑端不接收谱面包。');
+  const file = new File([bytes], meta.name, { type: 'application/zip' });
+  if (file.size !== meta.size) throw new Error('实际接收大小与声明不一致，请重发。');
+  $('result').textContent = '校验通过，正在载入手机画布…';
+  state.incomingBusy = true; status('正在载入谱面…'); updateButtons();
+  try {
+    if (!await globalThis.ChainPhyT.importPackage(file)) throw new Error('CPT 未能载入谱面，请查看手机页面错误；退出游玩或校准后可重发。');
+    return { loaded: true };
+  } finally { state.incomingBusy = false; updateButtons(); }
+},
+```
+
+接收到的字节封装为内存中的 `File`，再交给原有 `importPackage()` 入口，复用 ZIP 读取、chart 切换和资源管理。返回成功后，回调给出 `{ loaded: true }`，由传输层写入完成回执。
+
+解包和导入都涉及异步操作，因此使用 `state.messageChain` 串行处理通道消息，按协议顺序推进接收状态。消息入口同时处理应用握手、心跳和解除连接：
+
+```javascript
+dc.onmessage = event => {
+  state.messageChain = state.messageChain.then(async () => {
+    if (state.pc !== pc) return;
+    let value = event.data;
+    if (typeof Blob !== 'undefined' && value instanceof Blob) value = await value.arrayBuffer();
+    if (typeof value === 'string') {
+      const data = JSON.parse(value);
+      if (data.op === 'link-hello') {
+        if (data.role === config.role) throw new Error('直连两端角色相同。');
+        if (data.app !== 'CET2CPT' || data.protocol !== 1 || data.purpose !== 'cbt-import') {
+          failPeer('对端尚未支持 CBT 直接载入，请更新 CET／CPT 后刷新页面。'); return;
+        }
+        pc.ctPeerHello = true;
+        if (sender) dc.send(JSON.stringify({ op: 'link-confirm' }));
+        return;
+      }
+      if (data.op === 'link-confirm' && !sender && pc.ctPeerHello) { dc.send(JSON.stringify({ op: 'link-confirm-ack' })); linkReady(pc, dc); return; }
+      if (data.op === 'link-confirm-ack' && sender && pc.ctPeerHello) { linkReady(pc, dc); return; }
+      if (data.op === 'ping') { dc.send(JSON.stringify({ op: 'pong' })); return; }
+      if (data.op === 'pong') { state.lastPong = Date.now(); return; }
+      if (data.op === 'bye-ack') { if (state.byeAckResolve) state.byeAckResolve(); return; }
+      if (data.op === 'bye') { await shutdown(false); return; }
+      if (!state.ready || state.stopped) throw new Error('设备尚未确认连接，暂不能接收谱面。');
+      if (data.op === 'file-start') state.startedAt = performance.now();
+      await pipe.receive(data);
+    } else { await pipe.receive(value); }
+  }).catch(error => { log('直连消息处理失败：' + error.message); $('result').textContent = error.message; });
+};
+```
+
+`link-hello` 核对角色、应用名、协议版本和 `cbt-import` 用途，确认往返完成后进入 `state.ready`。文本解析为控制对象，二进制数据直接交给 `pipe.receive()`，均在同一条 Promise 链中处理。
+
+### 2. 以载入确认为完成条件
+
+电脑端根据接收数量计算百分比，并在载入确认前将进度限制为 99%：
+
+```javascript
+if (sender && state.sending && data.direction === 'send') {
+  state.sendPercent = Math.max(state.sendPercent || 0, Math.min(99, Math.floor(data.total ? data.done / data.total * 100 : 0)));
+  updateButtons();
+}
+```
+
+`sendCurrent()` 检查返回的 `loaded` 状态后再显示 100%：
+
+```javascript
+const result = await pipe.send(snapshot.bytes,name);
+if (state.stopped || state.pipe !== pipe) throw new Error('连接已结束，请在手机确认本次载入结果。');
+if (result.loaded !== true) throw new Error('手机尚未确认谱面已载入，请更新 CPT 或查看手机错误。');
+state.sendPercent = 100;
+$('result').textContent = '手机已载入 ' + name + ' · ' + (result.size / 1048576).toFixed(2) + ' MiB';
+status('手机已载入当前谱面，可以继续编辑并再次发送。','ok'); log($('result').textContent); updateButtons();
+await new Promise(resolve=>setTimeout(resolve,500));
+```
+
+100% 停留 500 毫秒后，按钮在外层 `finally` 中恢复。「谱面快传」负责连接管理，「发送谱面」负责单次发送，并随当前连接和工程状态启用。
+
+若接收回执过程中断线，手机可能已经完成载入，电脑端则显示失败；此时重发会再次执行导入。
+
+## 九、局域网地址与 IP 兜底
+
+测试中曾出现 HTTPS、WebSocket、Offer 和 Answer 均正常，但 ICE 停在 `new`、看不到候选对的情况。在电脑开热点、手机连接的环境下，追加手机的实际局域网 IPv4 后，成功建立直连并完成 8 MiB 数据校验。
+
+浏览器可能使用临时 `.local` 名称隐藏候选中的本地 IP，解析由 ICE 实现处理。[3][4] 为处理这类连接问题，我们保留了手填 IP 的入口：复制符合条件的候选，将地址替换为用户提供的私有 IPv4。
+
+辅助函数如下：
+
+```javascript
+function extraCandidate(candidate, address) {
+  address = privateIPv4(address);
+  if (!address || !candidate || typeof candidate.candidate !== 'string') return null;
+  const fields = candidate.candidate.trim().split(/\s+/);
+  if (fields.length < 8 || fields[1] !== '1' || fields[2].toLowerCase() !== 'udp' ||
+      fields[6] !== 'typ' || fields[7] !== 'host' || !/\.local\.?$/i.test(fields[4]) ||
+      !/^\d+$/.test(fields[5]) || Number(fields[5]) < 1 || Number(fields[5]) > 65535) return null;
+  fields[4] = address;
+  return { ...candidate, candidate: fields.join(' ') };
+}
+```
+
+它筛选 component 1、UDP、host、mDNS 名称及合法端口，`privateIPv4()` 负责校验地址范围。调用方 `remoteDescription()` 逐行处理 SDP：
+
+```javascript
+const lines = description.sdp.split(/\r?\n/), output = []; let added = 0;
+for (const line of lines) {
+  output.push(line);
+  if (!line.startsWith('a=candidate:')) continue;
+  counters.candidatesReceived++;
+  const extra = CetMdnsDiagnostic.extraCandidate({ candidate: line.slice(2), sdpMid: '0', sdpMLineIndex: 0 }, state.manualPeerIP);
+  if (extra) { output.push('a=' + extra.candidate); added++; }
+}
+if (added) log('完整连接信息中追加了 ' + added + ' 条指定局域网 IPv4 候选，保留原自动候选。');
+return { type: description.type, sdp: output.join('\r\n') };
+```
+
+原始候选先写入 `output`，随后追加数字地址版本，沿用原有端口及其他字段。CET 填写手机 IP 时，补充的是手机的候选；CPT 填写电脑 IP 时，则作用于电脑的候选。
+
+在这组 VPN 测试中，关闭 VPN 可以恢复自动连接，保持 VPN 开启、手动填写 IP 也能建立直连。因此界面保留了两种处理方式，并在浏览器中记住手填地址，切换网络后再按需更新。
+
+当前发送链路不配置公共 STUN/TURN 服务，ICE 仍使用 STUN 协议进行连接检查。[8]
+
+## 十、测试与连接维护
+
+### 1. 传输测试
+
+`transport.spec.cjs` 使用模拟通道执行真实的 `Pipe`，其中一组断言为：
+
+```javascript
+const bytes = Transfer.makeTestBytes(8 * 1024 * 1024);
+const result = await p.a.pipe.send(bytes, '8MiB.bin');
+assert.equal(result.size, bytes.length); assert.equal(result.crc32, Transfer.crc32(bytes));
+assert.equal(p.received(), bytes.length); assert.equal(p.a.maxChunk, 16384); count++;
+const again = await p.a.pipe.send(Transfer.makeTestBytes(65536), 'small.bin');
+assert.equal(again.size, 65536); assert.equal(p.received(), 65536); count++;
+```
+
+这组断言检查 8 MiB 数据的大小、CRC32、接收长度、最大块大小，以及同一连接的第二次发送。其余用例覆盖长度不符、CRC 错误、块过大和中断后拒绝，传输层共 9 项检查通过。
+
+开发包中另有针对当时配套版本的集成测试，调用实际 CBT 打包器和 CPT 读取器，检查多张 chart 的 BPM、音频字节保留及无效 ZIP 拒收，网络与画布激活部分使用模拟实现。
+
+真机测试采用电脑连接校园网并开热点、手机连接热点的环境，完成了多次传输与校验，也观察到了自动连接失败后手填 IP 连通的情况。
+
+### 2. 配对记忆与重连
+
+服务端房间有效期为 7 天，两端分别记住凭据和 IP。直连建立后，电脑约每 20 秒通过 DataChannel 发送 `ping`，手机回复 `pong`，用于检查连接活性。
+
+手机锁屏或切后台导致连接中断时，先在电脑开启新一轮，再在手机重新连接，有效期内可复用原有配对。中断的文件丢弃不完整数据，恢复后重新发送整个包。
+
+### 3. 扫码兼容
+
+测试中，Safari、Via 与夸克的网页相机调用行为存在差异。CPT 使用 `getUserMedia()` 实时扫码，[6] 调用失败后通过同一按钮尝试拍照或选图；需要新的用户激活时，提示再次点击。
+
+照片在本地读取并绘制到 Canvas，内置解码器尝试多个受限尺寸及中心区域，扫码结束或取消时停止媒体轨道。
+
+### 4. 配对凭据管理
+
+发送端与接收端分别持有安全随机数生成的凭据。服务端保存哈希，并核对角色、客户端绑定、轮次与有效期；数据库关闭客户端直接读写权限，统一由云函数处理请求。
+
+## 参考资料
+
+1. [W3C：WebRTC — Real-Time Communication in Browsers](https://www.w3.org/TR/webrtc/)
+2. [RFC 8831：WebRTC Data Channels](https://www.rfc-editor.org/rfc/rfc8831.html)
+3. [IETF 工作草案：Using Multicast DNS to protect privacy when exposing ICE candidates](https://rtcweb-wg.github.io/mdns-ice-candidates/draft-ietf-mmusic-mdns-ice-candidates.html)
+4. [RFC 8828：WebRTC IP Address Handling Requirements](https://www.rfc-editor.org/rfc/rfc8828.html)
+5. [uniCloud：WebSocket](https://doc.dcloud.net.cn/uniCloud/websocket.html)
+6. [W3C：Media Capture and Streams](https://www.w3.org/TR/mediacapture-streams/)
+7. [W3C：Web Cryptography API](https://www.w3.org/TR/2017/REC-WebCryptoAPI-20170126/)
+8. [RFC 8445：Interactive Connectivity Establishment（ICE）](https://www.rfc-editor.org/rfc/rfc8445.html)
